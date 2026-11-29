@@ -1,0 +1,92 @@
+{
+  "frozen-s0": {
+    "additional_timesteps": 1048576,
+    "seconds": 1760,
+    "frozen_parameters": 12,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s0/final.zip"
+  },
+  "frozen-s1": {
+    "additional_timesteps": 1048576,
+    "seconds": 1681,
+    "frozen_parameters": 12,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s1/final.zip"
+  },
+  "frozen-s2": {
+    "additional_timesteps": 1048576,
+    "seconds": 1950,
+    "frozen_parameters": 12,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s2/final.zip"
+  },
+  "unfrozen-s0": {
+    "additional_timesteps": 1048576,
+    "seconds": 1571,
+    "frozen_parameters": 0,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s0/final.zip"
+  },
+  "unfrozen-s1": {
+    "additional_timesteps": 1048576,
+    "seconds": 1661,
+    "frozen_parameters": 0,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s1/final.zip"
+  },
+  "unfrozen-s2": {
+    "additional_timesteps": 1048576,
+    "seconds": 1847,
+    "frozen_parameters": 0,
+    "optimizer": {
+      "learning_rate": 0.0001,
+      "target_kl": 0.03,
+      "clip_range": 0.2,
+      "n_steps": 512,
+      "batch_size": 512,
+      "n_epochs": 4,
+      "gamma": 0.9995
+    },
+    "parent": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s2/final.zip"
+  }
+}

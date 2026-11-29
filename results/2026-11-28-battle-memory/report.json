@@ -1,0 +1,195 @@
+{
+  "by_arm": {
+    "frozen": {
+      "episodes": 30,
+      "forest": 6,
+      "pewter": 0,
+      "brock": 0,
+      "trainer_wins": 3,
+      "trainer_entries": 6,
+      "antidote_cures": 0,
+      "illegal_catches": 6,
+      "trainer_run_rejected": 484
+    },
+    "parent": {
+      "episodes": 30,
+      "forest": 23,
+      "pewter": 0,
+      "brock": 0,
+      "trainer_wins": 11,
+      "trainer_entries": 22,
+      "antidote_cures": 0,
+      "illegal_catches": 4,
+      "trainer_run_rejected": 159
+    },
+    "unfrozen": {
+      "episodes": 30,
+      "forest": 5,
+      "pewter": 0,
+      "brock": 0,
+      "trainer_wins": 0,
+      "trainer_entries": 2,
+      "antidote_cures": 0,
+      "illegal_catches": 6,
+      "trainer_run_rejected": 157
+    }
+  },
+  "runs": {
+    "frozen-s0": {
+      "counts": {
+        "episodes": 10,
+        "forest": 1,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 0,
+        "trainer_entries": 1,
+        "antidote_cures": 0,
+        "illegal_catches": 2,
+        "trainer_run_rejected": 27
+      },
+      "endings": {
+        "wipe": 6,
+        "rule_violation": 2,
+        "time_limit": 2
+      }
+    },
+    "frozen-s1": {
+      "counts": {
+        "episodes": 10,
+        "forest": 5,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 3,
+        "trainer_entries": 5,
+        "antidote_cures": 0,
+        "illegal_catches": 3,
+        "trainer_run_rejected": 457
+      },
+      "endings": {
+        "wipe": 2,
+        "rule_violation": 3,
+        "time_limit": 5
+      }
+    },
+    "frozen-s2": {
+      "counts": {
+        "episodes": 10,
+        "forest": 0,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 0,
+        "trainer_entries": 0,
+        "antidote_cures": 0,
+        "illegal_catches": 1,
+        "trainer_run_rejected": 0
+      },
+      "endings": {
+        "wipe": 9,
+        "rule_violation": 1
+      }
+    },
+    "parent-s0": {
+      "counts": {
+        "episodes": 10,
+        "forest": 6,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 2,
+        "trainer_entries": 6,
+        "antidote_cures": 0,
+        "illegal_catches": 0,
+        "trainer_run_rejected": 47
+      },
+      "endings": {
+        "time_limit": 4,
+        "wipe": 6
+      }
+    },
+    "parent-s1": {
+      "counts": {
+        "episodes": 10,
+        "forest": 8,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 2,
+        "trainer_entries": 4,
+        "antidote_cures": 0,
+        "illegal_catches": 3,
+        "trainer_run_rejected": 46
+      },
+      "endings": {
+        "wipe": 7,
+        "rule_violation": 3
+      }
+    },
+    "parent-s2": {
+      "counts": {
+        "episodes": 10,
+        "forest": 9,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 7,
+        "trainer_entries": 12,
+        "antidote_cures": 0,
+        "illegal_catches": 1,
+        "trainer_run_rejected": 66
+      },
+      "endings": {
+        "wipe": 7,
+        "time_limit": 2,
+        "rule_violation": 1
+      }
+    },
+    "unfrozen-s0": {
+      "counts": {
+        "episodes": 10,
+        "forest": 3,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 0,
+        "trainer_entries": 0,
+        "antidote_cures": 0,
+        "illegal_catches": 4,
+        "trainer_run_rejected": 0
+      },
+      "endings": {
+        "time_limit": 6,
+        "rule_violation": 4
+      }
+    },
+    "unfrozen-s1": {
+      "counts": {
+        "episodes": 10,
+        "forest": 2,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 0,
+        "trainer_entries": 2,
+        "antidote_cures": 0,
+        "illegal_catches": 0,
+        "trainer_run_rejected": 157
+      },
+      "endings": {
+        "time_limit": 10
+      }
+    },
+    "unfrozen-s2": {
+      "counts": {
+        "episodes": 10,
+        "forest": 0,
+        "pewter": 0,
+        "brock": 0,
+        "trainer_wins": 0,
+        "trainer_entries": 0,
+        "antidote_cures": 0,
+        "illegal_catches": 2,
+        "trainer_run_rejected": 0
+      },
+      "endings": {
+        "wipe": 8,
+        "rule_violation": 2
+      }
+    }
+  },
+  "missing": []
+}
