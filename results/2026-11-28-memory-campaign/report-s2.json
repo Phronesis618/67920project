@@ -1,0 +1,782 @@
+{
+  "arms": {
+    "parent": {
+      "cases": {
+        "wild": {
+          "trials": 6,
+          "successes": 6,
+          "trainer_run_rejections": 0,
+          "median_success_actions": 41.0,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "battle_recall": [
+              null,
+              null,
+              null
+            ],
+            "poison_recall": [
+              null,
+              null
+            ],
+            "antidote_recall": [
+              null,
+              null
+            ],
+            "actions": 0,
+            "hp_mae": null
+          }
+        },
+        "trainer": {
+          "trials": 6,
+          "successes": 1,
+          "trainer_run_rejections": 92,
+          "median_success_actions": 2010.0,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "battle_recall": [
+              null,
+              null,
+              null
+            ],
+            "poison_recall": [
+              null,
+              null
+            ],
+            "antidote_recall": [
+              null,
+              null
+            ],
+            "actions": 0,
+            "hp_mae": null
+          }
+        },
+        "poison": {
+          "trials": 6,
+          "successes": 0,
+          "trainer_run_rejections": 0,
+          "median_success_actions": null,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "battle_recall": [
+              null,
+              null,
+              null
+            ],
+            "poison_recall": [
+              null,
+              null
+            ],
+            "antidote_recall": [
+              null,
+              null
+            ],
+            "actions": 0,
+            "hp_mae": null
+          }
+        }
+      },
+      "route": {
+        "counts": {
+          "episodes": 6,
+          "forest": 6,
+          "reached_pewter": 0,
+          "beat_brock": 0,
+          "trainer_wins": 2,
+          "antidote_cures": 1,
+          "trainer_entries": 4,
+          "trainer_frames": 239715,
+          "trainer_run_rejected_battle2": 66,
+          "run_attempt_battle1": 138,
+          "run_succeeded_battle1": 130,
+          "poison_faints": 1,
+          "poison_faints_with_antidotes": 1
+        },
+        "endings": {
+          "wipe": 5,
+          "time_limit": 1
+        },
+        "prediction": {
+          "battle_confusion": [
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "poison_confusion": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "antidote_confusion": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "battle_recall": [
+            null,
+            null,
+            null
+          ],
+          "poison_recall": [
+            null,
+            null
+          ],
+          "antidote_recall": [
+            null,
+            null
+          ],
+          "actions": 0,
+          "hp_mae": null
+        }
+      }
+    },
+    "control": {
+      "cases": {
+        "wild": {
+          "trials": 6,
+          "successes": 6,
+          "trainer_run_rejections": 0,
+          "median_success_actions": 37.5,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                49,
+                319,
+                1
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                369,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                369
+              ]
+            ],
+            "battle_recall": [
+              null,
+              0.8644986449864499,
+              null
+            ],
+            "poison_recall": [
+              1.0,
+              null
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 369,
+            "hp_mae": 0.2668122211445961
+          }
+        },
+        "trainer": {
+          "trials": 6,
+          "successes": 3,
+          "trainer_run_rejections": 74,
+          "median_success_actions": 1271.0,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                1,
+                2
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                1540,
+                2112,
+                5780
+              ]
+            ],
+            "poison_confusion": [
+              [
+                4015,
+                0
+              ],
+              [
+                5420,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                9435
+              ]
+            ],
+            "battle_recall": [
+              0.0,
+              null,
+              0.6128074639525021
+            ],
+            "poison_recall": [
+              1.0,
+              0.0
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 9435,
+            "hp_mae": 0.3234201417230428
+          }
+        },
+        "poison": {
+          "trials": 6,
+          "successes": 0,
+          "trainer_run_rejections": 0,
+          "median_success_actions": null,
+          "prediction": {
+            "battle_confusion": [
+              [
+                477,
+                13,
+                8
+              ],
+              [
+                37,
+                72,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                607,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                607
+              ]
+            ],
+            "battle_recall": [
+              0.9578313253012049,
+              0.6605504587155964,
+              null
+            ],
+            "poison_recall": [
+              null,
+              0.0
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 607,
+            "hp_mae": 0.5830558874510855
+          }
+        }
+      },
+      "route": {
+        "counts": {
+          "episodes": 6,
+          "forest": 0,
+          "reached_pewter": 0,
+          "beat_brock": 0,
+          "trainer_wins": 0,
+          "antidote_cures": 0,
+          "trainer_entries": 0,
+          "trainer_frames": 0,
+          "trainer_run_rejected_battle2": 0,
+          "run_attempt_battle1": 61,
+          "run_succeeded_battle1": 57,
+          "poison_faints": 0
+        },
+        "endings": {
+          "rule_violation": 2,
+          "time_limit": 3,
+          "wipe": 1
+        },
+        "prediction": {
+          "battle_confusion": [
+            [
+              73652,
+              488,
+              98
+            ],
+            [
+              812,
+              3367,
+              471
+            ],
+            [
+              0,
+              0,
+              0
+            ]
+          ],
+          "poison_confusion": [
+            [
+              78888,
+              0
+            ],
+            [
+              0,
+              0
+            ]
+          ],
+          "antidote_confusion": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              78888
+            ]
+          ],
+          "battle_recall": [
+            0.992106468385463,
+            0.7240860215053764,
+            null
+          ],
+          "poison_recall": [
+            1.0,
+            null
+          ],
+          "antidote_recall": [
+            null,
+            1.0
+          ],
+          "actions": 78888,
+          "hp_mae": 0.12097814392415383
+        }
+      }
+    },
+    "auxiliary": {
+      "cases": {
+        "wild": {
+          "trials": 6,
+          "successes": 6,
+          "trainer_run_rejections": 0,
+          "median_success_actions": 29.5,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                86,
+                253,
+                16
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                355,
+                0
+              ],
+              [
+                0,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                355
+              ]
+            ],
+            "battle_recall": [
+              null,
+              0.7126760563380282,
+              null
+            ],
+            "poison_recall": [
+              1.0,
+              null
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 355,
+            "hp_mae": 0.2513887045249133
+          }
+        },
+        "trainer": {
+          "trials": 6,
+          "successes": 4,
+          "trainer_run_rejections": 26,
+          "median_success_actions": 1158.5,
+          "prediction": {
+            "battle_confusion": [
+              [
+                0,
+                0,
+                4
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                1414,
+                968,
+                5591
+              ]
+            ],
+            "poison_confusion": [
+              [
+                5459,
+                62
+              ],
+              [
+                2389,
+                67
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                7977
+              ]
+            ],
+            "battle_recall": [
+              0.0,
+              null,
+              0.7012416907061332
+            ],
+            "poison_recall": [
+              0.9887701503350842,
+              0.02728013029315961
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 7977,
+            "hp_mae": 0.24032857793984452
+          }
+        },
+        "poison": {
+          "trials": 6,
+          "successes": 0,
+          "trainer_run_rejections": 0,
+          "median_success_actions": null,
+          "prediction": {
+            "battle_confusion": [
+              [
+                618,
+                0,
+                12
+              ],
+              [
+                0,
+                0,
+                0
+              ],
+              [
+                0,
+                0,
+                0
+              ]
+            ],
+            "poison_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                630,
+                0
+              ]
+            ],
+            "antidote_confusion": [
+              [
+                0,
+                0
+              ],
+              [
+                0,
+                630
+              ]
+            ],
+            "battle_recall": [
+              0.9809523809523809,
+              null,
+              null
+            ],
+            "poison_recall": [
+              null,
+              0.0
+            ],
+            "antidote_recall": [
+              null,
+              1.0
+            ],
+            "actions": 630,
+            "hp_mae": 0.7558096905845025
+          }
+        }
+      },
+      "route": {
+        "counts": {
+          "episodes": 6,
+          "forest": 6,
+          "reached_pewter": 0,
+          "beat_brock": 0,
+          "trainer_wins": 5,
+          "antidote_cures": 0,
+          "trainer_entries": 9,
+          "trainer_frames": 187790,
+          "trainer_run_rejected_battle2": 30,
+          "run_attempt_battle1": 85,
+          "run_succeeded_battle1": 85,
+          "poison_faints": 2,
+          "poison_faints_with_antidotes": 2
+        },
+        "endings": {
+          "wipe": 6
+        },
+        "prediction": {
+          "battle_confusion": [
+            [
+              27222,
+              174,
+              176
+            ],
+            [
+              1114,
+              3032,
+              1652
+            ],
+            [
+              1292,
+              853,
+              5682
+            ]
+          ],
+          "poison_confusion": [
+            [
+              39226,
+              172
+            ],
+            [
+              1755,
+              44
+            ]
+          ],
+          "antidote_confusion": [
+            [
+              0,
+              0
+            ],
+            [
+              0,
+              41197
+            ]
+          ],
+          "battle_recall": [
+            0.9873059625707239,
+            0.5229389444636081,
+            0.725948639325412
+          ],
+          "poison_recall": [
+            0.9956342961571654,
+            0.024458032240133407
+          ],
+          "antidote_recall": [
+            null,
+            1.0
+          ],
+          "actions": 41197,
+          "hp_mae": 0.16787430623843158
+        }
+      }
+    }
+  },
+  "missing": [],
+  "interpretation": "Pilot only. Prediction accuracy is a mechanism check, not task success. Compare verified trainer wins and antidote cures against matched control, retain wild escape and original-route forest/Pewter/Brock progress. Two natural cases per context with repeated stochastic branches are not six independent states; one selected training seed is not a replicated result. No automatic expansion."
+}

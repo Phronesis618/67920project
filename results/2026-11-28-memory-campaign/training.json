@@ -1,0 +1,32 @@
+{
+  "s0-auxiliary": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 519.2036537199747
+  },
+  "s0-control": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 453.0896213229862
+  },
+  "s1-auxiliary": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 379.55060108803445
+  },
+  "s1-control": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 391.30574605299626
+  },
+  "s2-auxiliary": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 370.24295454099774
+  },
+  "s2-control": {
+    "additional_timesteps": 262144,
+    "total_timesteps": 11796480,
+    "seconds": 374.66359433101024
+  }
+}
