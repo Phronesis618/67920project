@@ -76,3 +76,32 @@ def test_report_sums_arms_and_flags_missing_runs(tmp_path):
     (tmp_path / "route" / "unfrozen-s0").mkdir()
     with pytest.raises(SystemExit, match="unfrozen-s0"):
         report_battle_memory.main([str(tmp_path)])
+
+
+def test_queue_reuses_parents_and_adds_entry_only_captures(tmp_path):
+    root = tmp_path / "root"
+    (root / "runs/campaign-route-replay-20261127/runs/ppo-tail-s0").mkdir(parents=True)
+    queue = tmp_path / "campaign" / "queue.json"
+    old = tmp_path / "old-campaign"
+    build_battle_memory_queue.main(
+        [
+            "--root", str(root),
+            "--source", str(tmp_path / "src"),
+            "--reuse-parents", str(old),
+            "--captures", str(tmp_path / "caps"),
+            "--output", str(queue),
+            "--python", "py",
+            "--seeds", "0",
+        ]
+    )  # fmt: skip
+    jobs = json.loads(queue.read_text())["jobs"]
+    ids = [j["id"] for j in jobs]
+    assert not any(i.startswith(("export-", "route-parent")) for i in ids)
+    bank = jobs[0]["command"]
+    assert bank[bank.index("--battle-captures") + 1] == str(tmp_path / "caps")
+    assert "--entry-only" in bank and bank[bank.index("--capture-per-group") + 1] == "128"
+    train = next(j for j in jobs if j["id"] == "train-frozen-s0")
+    assert train["needs"] == ["build-bank"]
+    assert train["command"][train["command"].index("--parent") + 1] == str(
+        old / "parents/memory-s0"
+    )

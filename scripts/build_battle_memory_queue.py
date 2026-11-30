@@ -7,6 +7,11 @@ per seed, exports that parent, and trains two battle arms from it with no auxili
 loss: ``unfrozen`` (everything learns) and ``frozen`` (CNN and actor LSTM fixed by
 ``--freeze-memory``, so the memory cannot be overwritten). Every model, the exported
 parents included, gets the same original-start route evaluation.
+
+``--captures`` adds entry snapshots of every battle in recorded evaluations (from
+``capture_battles.py``) to the bank and drops mid-battle starts. ``--reuse-parents``
+trains from an earlier campaign's exported parents instead of exporting again; their
+route evaluations are in that campaign, so they are not repeated.
 """
 
 import argparse
@@ -49,6 +54,17 @@ def build(args):
                 rom,
                 "--screen-state",
                 state,
+                *(
+                    [
+                        "--battle-captures",
+                        str(args.captures),
+                        "--capture-per-group",
+                        str(args.capture_per_group),
+                        "--entry-only",
+                    ]
+                    if args.captures
+                    else []
+                ),
             ],
         }
     ]
@@ -81,22 +97,27 @@ def build(args):
         evaluations.append(job_id)
 
     for seed in args.seeds:
-        auxiliary = args.memory_campaign / f"s{seed}" / "runs" / "auxiliary"
-        parent = campaign / "parents" / f"memory-s{seed}"
-        jobs.append(
-            {
-                "id": f"export-s{seed}",
-                "timeout_seconds": 1800,
-                "command": [
-                    py,
-                    str(args.memory_source / "scripts/export_memory_parent.py"),
-                    str(auxiliary),
-                    "--output",
-                    str(parent),
-                ],
-            }
-        )
-        evaluate(f"parent-s{seed}", parent, [f"export-s{seed}"])
+        if args.reuse_parents:
+            parent = args.reuse_parents / "parents" / f"memory-s{seed}"
+            parent_jobs = []
+        else:
+            auxiliary = args.memory_campaign / f"s{seed}" / "runs" / "auxiliary"
+            parent = campaign / "parents" / f"memory-s{seed}"
+            jobs.append(
+                {
+                    "id": f"export-s{seed}",
+                    "timeout_seconds": 1800,
+                    "command": [
+                        py,
+                        str(args.memory_source / "scripts/export_memory_parent.py"),
+                        str(auxiliary),
+                        "--output",
+                        str(parent),
+                    ],
+                }
+            )
+            parent_jobs = [f"export-s{seed}"]
+            evaluate(f"parent-s{seed}", parent, parent_jobs)
         for arm in ("unfrozen", "frozen"):
             run = campaign / "runs" / f"{arm}-s{seed}"
             command = [
@@ -132,7 +153,7 @@ def build(args):
             jobs.append(
                 {
                     "id": f"train-{arm}-s{seed}",
-                    "needs": ["build-bank", f"export-s{seed}"],
+                    "needs": ["build-bank", *parent_jobs],
                     "timeout_seconds": 21600,
                     "command": command,
                 }
@@ -167,9 +188,17 @@ def build(args):
                 "models, exported as plain RecurrentPPO (head removed). Two battle arms per "
                 f"seed, {args.timesteps} actions each, no auxiliary loss: unfrozen and frozen "
                 "(CNN + actor LSTM fixed). Outcome preset, trainer share 0.5, area share 0.5, "
-                "lr 1e-4, target KL 0.03, memory-consistent screened bank. "
-                f"{args.episodes} original-start route evaluations (seeds 6000+) per model, "
-                "exported parents included. Finite queue, no automatic expansion.",
+                "lr 1e-4, target KL 0.03, memory-consistent screened bank"
+                + (
+                    f" plus entry snapshots of every recorded evaluation battle ({args.captures}, "
+                    f"{args.capture_per_group} per group), entry starts only. "
+                    if args.captures
+                    else ". "
+                )
+                + (f"Parents reused from {args.reuse_parents}. " if args.reuse_parents else "")
+                + f"{args.episodes} original-start route evaluations (seeds 6000+) per model"
+                + ("" if args.reuse_parents else ", exported parents included")
+                + ". Finite queue, no automatic expansion.",
             },
             indent=2,
         )
@@ -180,14 +209,22 @@ def build(args):
 
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
-    for name in ("root", "source", "memory_source", "memory_campaign", "output"):
+    for name in ("root", "source", "output"):
         p.add_argument(f"--{name.replace('_', '-')}", dest=name, type=Path, required=True)
+    p.add_argument("--memory-source", type=Path)
+    p.add_argument("--memory-campaign", type=Path)
+    p.add_argument("--reuse-parents", type=Path, help="Earlier campaign with parents/")
+    p.add_argument("--captures", type=Path, help="capture_battles.py output")
+    p.add_argument("--capture-per-group", type=int, default=128)
     p.add_argument("--python", required=True)
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     p.add_argument("--timesteps", type=int, default=1048576)
     p.add_argument("--episodes", type=int, default=10)
     p.add_argument("--stop-at", default="2026-12-01T12:00:00+00:00")
-    build(p.parse_args(argv))
+    args = p.parse_args(argv)
+    if not args.reuse_parents and not (args.memory_source and args.memory_campaign):
+        p.error("Pass --memory-source and --memory-campaign, or --reuse-parents")
+    build(args)
 
 
 if __name__ == "__main__":

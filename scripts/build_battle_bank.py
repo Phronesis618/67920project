@@ -14,6 +14,15 @@ deduplicated by content and copied; sources are never modified.
 battles where catching is legal (first encounter in the area) or the region is used in
 the starting save, and area starts before any encounter there. An illegal wild battle
 elsewhere was made illegal by an encounter the fresh LSTM never saw.
+
+``--battle-captures`` adds battle snapshots from ``capture_battles.py``: every wild and
+trainer battle of recorded evaluations, won or not, so starts are no longer drawn only
+from failed episodes. They are grouped by legality and outcome and pass the same
+memory-consistency filter and catch screening as failure-bank rows;
+``--capture-per-group`` caps each group (0 keeps all). ``--entry-only`` keeps only
+snapshots taken at a battle's (or area's) first action, dropping mid-battle and
+failure-tail ones: a mid-battle start hands the LSTM a fight it has no memory of, and
+long fights, stalls above all, would contribute many more of them.
 """
 
 import argparse
@@ -77,6 +86,32 @@ def collect(runs, area_maps=()):
     return rows, shas, configs
 
 
+def collect_captures(directories, config_sha):
+    rows = []
+    for directory in directories:
+        manifest = json.loads((directory / "captures_manifest.json").read_text())
+        if manifest["config_sha256"] != config_sha:
+            raise ValueError(f"{directory} was captured under a different environment config")
+        for row in json.loads((directory / "captures.json").read_text()):
+            if row["battle"] not in (WILD, TRAINER):
+                raise ValueError("Battle captures must be wild or trainer battles")
+            source = directory / row["file"]
+            blob = source.read_bytes()
+            if hashlib.sha256(blob).hexdigest() != row["sha256"]:
+                raise ValueError(f"Hash mismatch in {source}")
+            rows.append(
+                dict(
+                    row,
+                    source_run=directory.name,
+                    source_file=str(source),
+                    catchable=snapshot_catchable(blob) if row["battle"] == WILD else None,
+                    area_fresh=None,
+                    origin="evaluation",
+                )
+            )
+    return rows
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("runs", type=Path, nargs="+", help="Run directories holding failure-banks/")
@@ -88,9 +123,12 @@ def main(argv=None):
     p.add_argument("--memory-consistent", action="store_true")
     p.add_argument("--screen-rom", type=Path, help="Drop wild snapshots with a catch underway")
     p.add_argument("--screen-state", type=Path)
+    p.add_argument("--battle-captures", type=Path, nargs="*", default=[])
+    p.add_argument("--capture-per-group", type=int, default=0, help="0 keeps every capture")
+    p.add_argument("--entry-only", action="store_true", help="Drop mid-battle/tail snapshots")
     args = p.parse_args(argv)
-    if args.per_group < 1:
-        p.error("per-group must be positive")
+    if args.per_group < 1 or args.capture_per_group < 0:
+        p.error("per-group must be positive and capture-per-group non-negative")
     if args.output.exists() and any(args.output.iterdir()):
         p.error("Choose an empty output directory")
     if (args.screen_rom is None) != (args.screen_state is None):
@@ -98,6 +136,9 @@ def main(argv=None):
     rows, shas, configs = collect(args.runs, set(args.area_maps))
     if len(set(shas.values())) != 1:
         p.error("Source runs use different environment configs; build one bank per config")
+    rows += collect_captures(args.battle_captures, next(iter(shas.values())))
+    if args.entry_only:
+        rows = [r for r in rows if r["mode"] == "transition"]
     if args.maps:
         rows = [r for r in rows if r["map"] in args.maps or r["battle"] == AREA]
     before_filter = Counter()
@@ -117,6 +158,8 @@ def main(argv=None):
     groups = defaultdict(list)
     for row in rows:
         label = row["catchable"] if row["battle"] == WILD else row["area_fresh"]
+        if row.get("origin") == "evaluation":
+            label = f"evaluation/{label}/{row['outcome']}"
         groups[(row["battle"], row["map"], row["mode"], str(label))].append(row)
     rng = np.random.default_rng(args.seed)
     args.output.mkdir(parents=True, exist_ok=True)
@@ -141,8 +184,11 @@ def main(argv=None):
         group = groups[key]
         order = rng.permutation(len(group))
         taken = 0
+        limit = args.per_group
+        if key[3].startswith("evaluation/"):
+            limit = args.capture_per_group or len(group)
         for i in order:
-            if taken >= args.per_group:
+            if taken >= limit:
                 break
             row = group[int(i)]
             blob = Path(row["source_file"]).read_bytes()
@@ -165,7 +211,10 @@ def main(argv=None):
                     "battle": row["battle"],
                     "map": row["map"],
                     "mode": row["mode"],
-                    "anchor": "battle_entry" if row["mode"] == "transition" else "mid_tail",
+                    "anchor": row.get("anchor")
+                    or ("battle_entry" if row["mode"] == "transition" else "mid_tail"),
+                    "origin": row.get("origin", "failure_bank"),
+                    "outcome": row.get("outcome"),
                     "catchable": row["catchable"],
                     "area_fresh": row["area_fresh"],
                     "original_step": row["original_step"],
@@ -187,6 +236,8 @@ def main(argv=None):
         if r["battle"] == AREA:
             return f"area/map{r['map']}/{r['anchor']}/" + ("fresh" if r["area_fresh"] else "used")
         legality = "" if r["catchable"] is None else "/catchable" if r["catchable"] else "/illegal"
+        if r["origin"] == "evaluation":
+            legality = f"{legality}/evaluation/{r['outcome']}"
         return f"battle{r['battle']}/map{r['map']}/{r['anchor']}{legality}"
 
     counts = Counter(label(r) for r in bank)
@@ -205,6 +256,9 @@ def main(argv=None):
             "before_memory_filter": dict(sorted(before_filter.items())),
             "screened": args.screen_rom is not None,
             "screened_out_catch_in_progress": dict(screened_out),
+            "battle_captures": [str(d) for d in args.battle_captures],
+            "capture_per_group": args.capture_per_group,
+            "entry_only": args.entry_only,
             "selected": len(bank),
             "counts": dict(sorted(counts.items())),
         },
