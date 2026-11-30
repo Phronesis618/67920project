@@ -95,3 +95,22 @@ def test_exported_memory_head_is_reattached(tmp_path):
     finally:
         base_env.close()
         env.close()
+
+
+def test_aux_worker_stack_logs_finished_episodes(fake_pyboy, config, tmp_path):
+    from types import SimpleNamespace
+
+    from battle_experiment import make_env
+    from battle_training import BattleRewardWeights
+
+    args = SimpleNamespace(aux_coef=0.1, gamma=0.9995, rom=None)
+    env = make_env(dict(config, max_steps=3), tmp_path, 0, 1, args, BattleRewardWeights(), None)
+    try:
+        env.reset(seed=0)
+        for _ in range(3):
+            *_, terminated, truncated, info = env.step(4)
+        assert truncated or terminated
+        assert "context_target_before_action" in info
+        assert (tmp_path / "episodes-0.jsonl").read_text().count("\n") == 1
+    finally:
+        env.close()

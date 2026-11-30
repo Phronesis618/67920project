@@ -77,11 +77,12 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
             max_area_actions=args.max_area_actions,
         )
     env = BattleReward(env, weights, gamma=args.gamma, rom=args.rom)
+    env = EpisodeLog(env, output / f"episodes-{rank}.jsonl", rank)
     if args.aux_coef is not None:
         from battle_aux import BattleMemoryLabels
 
+        # Outside EpisodeLog, as in context_experiment: the label array is not JSON.
         env = BattleMemoryLabels(env)
-    env = EpisodeLog(env, output / f"episodes-{rank}.jsonl", rank)
     return Monitor(env, info_keywords=("is_success", "end_reason", "deaths", "training_reset"))
 
 
