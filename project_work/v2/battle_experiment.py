@@ -95,7 +95,7 @@ def parser():
     p.add_argument("--num-envs", type=int, default=16)
     p.add_argument("--replay-workers", type=int, help="Default: half of --num-envs")
     p.add_argument("--trainer-share", type=float, default=0.5)
-    p.add_argument("--max-battle-actions", type=int, default=256)
+    p.add_argument("--max-battle-actions", type=int, default=4096)
     p.add_argument("--area-share", type=float, default=0.0, help="Replay starts in fresh areas")
     p.add_argument("--max-area-actions", type=int, default=2048)
     p.add_argument("--reward-preset", choices=sorted(PRESETS), default="dense")

@@ -360,7 +360,7 @@ class BattleReplay(gym.Wrapper):
         bank,
         seed=0,
         trainer_share=0.5,
-        max_battle_actions=256,
+        max_battle_actions=4096,
         timeout_penalty=1.0,
         config_sha=None,
         area_share=0.0,
