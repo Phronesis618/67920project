@@ -11,7 +11,9 @@ parents included, gets the same original-start route evaluation.
 ``--captures`` adds entry snapshots of every battle in recorded evaluations (from
 ``capture_battles.py``) to the bank and drops mid-battle starts. ``--reuse-parents``
 trains from an earlier campaign's exported parents instead of exporting again; their
-route evaluations are in that campaign, so they are not repeated.
+route evaluations are in that campaign, so they are not repeated. ``--bank`` reuses an
+already built bank (no build job). ``--arms`` picks arms; ``aux`` trains everything with
+the memory auxiliary loss (battle_experiment ``--aux-coef``).
 """
 
 import argparse
@@ -29,7 +31,7 @@ def build(args):
         raise SystemExit("No source runs for the battle bank")
     rom = str(src / "project_work/PokemonRed.gb")
     state = str(src / "project_work/has_pokedex_nballs.state")
-    bank = campaign / "bank"
+    bank = args.bank or campaign / "bank"
     jobs = [
         {
             "id": "build-bank",
@@ -68,6 +70,9 @@ def build(args):
             ],
         }
     ]
+    if args.bank:
+        jobs = []
+    bank_jobs = [] if args.bank else ["build-bank"]
     evaluations = []
 
     def evaluate(name, run, needs):
@@ -118,7 +123,7 @@ def build(args):
             )
             parent_jobs = [f"export-s{seed}"]
             evaluate(f"parent-s{seed}", parent, parent_jobs)
-        for arm in ("unfrozen", "frozen"):
+        for arm in args.arms:
             run = campaign / "runs" / f"{arm}-s{seed}"
             command = [
                 py,
@@ -150,10 +155,12 @@ def build(args):
             ]
             if arm == "frozen":
                 command.append("--freeze-memory")
+            if arm == "aux":
+                command += ["--aux-coef", str(args.aux_coef)]
             jobs.append(
                 {
                     "id": f"train-{arm}-s{seed}",
-                    "needs": ["build-bank", *parent_jobs],
+                    "needs": [*bank_jobs, *parent_jobs],
                     "timeout_seconds": 21600,
                     "command": command,
                 }
@@ -185,9 +192,11 @@ def build(args):
                 },
                 "jobs": jobs,
                 "contract": f"Seeds {args.seeds}. Parents: the memory campaign's auxiliary "
-                "models, exported as plain RecurrentPPO (head removed). Two battle arms per "
-                f"seed, {args.timesteps} actions each, no auxiliary loss: unfrozen and frozen "
-                "(CNN + actor LSTM fixed). Outcome preset, trainer share 0.5, area share 0.5, "
+                "models, exported as plain RecurrentPPO (head removed). Battle arms "
+                f"{args.arms} per seed, {args.timesteps} actions each: unfrozen (no auxiliary "
+                "loss), frozen (CNN + actor LSTM fixed, no auxiliary loss), aux (memory "
+                f"auxiliary loss at {args.aux_coef}, head reattached from memory_head.pt, "
+                "history-only targets masked on snapshot starts). Outcome preset, trainer share 0.5, area share 0.5, "
                 "lr 1e-4, target KL 0.03, memory-consistent screened bank"
                 + (
                     f" plus entry snapshots of every recorded evaluation battle ({args.captures}, "
@@ -216,6 +225,11 @@ def main(argv=None):
     p.add_argument("--reuse-parents", type=Path, help="Earlier campaign with parents/")
     p.add_argument("--captures", type=Path, help="capture_battles.py output")
     p.add_argument("--capture-per-group", type=int, default=128)
+    p.add_argument("--bank", type=Path, help="Reuse this built bank; no build job")
+    p.add_argument(
+        "--arms", nargs="+", choices=("unfrozen", "frozen", "aux"), default=["unfrozen", "frozen"]
+    )
+    p.add_argument("--aux-coef", type=float, default=0.1)
     p.add_argument("--python", required=True)
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     p.add_argument("--timesteps", type=int, default=1048576)

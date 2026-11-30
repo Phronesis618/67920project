@@ -105,3 +105,33 @@ def test_queue_reuses_parents_and_adds_entry_only_captures(tmp_path):
     assert train["command"][train["command"].index("--parent") + 1] == str(
         old / "parents/memory-s0"
     )
+
+
+def test_queue_aux_arm_reuses_a_built_bank(tmp_path):
+    root = tmp_path / "root"
+    (root / "runs/campaign-route-replay-20261127/runs/ppo-tail-s0").mkdir(parents=True)
+    queue = tmp_path / "campaign" / "queue.json"
+    bank = tmp_path / "old/bank"
+    build_battle_memory_queue.main(
+        [
+            "--root", str(root),
+            "--source", str(tmp_path / "src"),
+            "--reuse-parents", str(tmp_path / "old"),
+            "--bank", str(bank),
+            "--arms", "aux",
+            "--output", str(queue),
+            "--python", "py",
+        ]
+    )  # fmt: skip
+    jobs = json.loads(queue.read_text())["jobs"]
+    ids = [j["id"] for j in jobs]
+    assert ids == [
+        "train-aux-s0", "route-aux-s0", "train-aux-s1", "route-aux-s1",
+        "train-aux-s2", "route-aux-s2", "report",
+    ]  # fmt: skip
+    train = jobs[0]
+    assert train["needs"] == []
+    command = train["command"]
+    assert command[command.index("--bank") + 1] == str(bank)
+    assert command[command.index("--aux-coef") + 1] == "0.1"
+    assert "--freeze-memory" not in command

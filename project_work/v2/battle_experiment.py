@@ -4,6 +4,11 @@ Route workers play the original post-parcel save so route-following keeps being
 trained; replay workers start at fixed battle snapshots (scripts/build_battle_bank.py)
 and stop when that battle ends. Every worker uses the same reward: the parent's route
 reward plus BattleReward terms, death and rule-violation penalties.
+
+``--aux-coef`` adds the memory auxiliary loss (context_aux.ContextPPO, memory targets,
+gradient into the CNN and actor LSTM), labelled by battle_aux.BattleMemoryLabels. The
+exported parent's ``memory_head.pt`` is reattached when present, so the head continues
+from the memory campaign instead of starting cold.
 """
 
 import argparse
@@ -46,6 +51,17 @@ def freeze_memory(policy):
     return frozen
 
 
+def attach_memory_head(model, path):
+    """Load an exported memory_head.pt into a ContextPPO's prediction head."""
+    import lstm_memory
+    import torch as th
+
+    head = th.load(path, map_location=model.device)
+    if head["targets"] != list(lstm_memory.TARGET_NAMES):
+        raise ValueError("memory_head.pt was trained on a different target layout")
+    model.policy.context_head.load_state_dict(head["state_dict"])
+
+
 def make_env(config, output, rank, route_workers, args, weights, config_sha):
     env = RedGymEnv(dict(config, session_path=str(output / f"worker-{rank}")))
     if rank >= route_workers:
@@ -61,6 +77,10 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
             max_area_actions=args.max_area_actions,
         )
     env = BattleReward(env, weights, gamma=args.gamma, rom=args.rom)
+    if args.aux_coef is not None:
+        from battle_aux import BattleMemoryLabels
+
+        env = BattleMemoryLabels(env)
     env = EpisodeLog(env, output / f"episodes-{rank}.jsonl", rank)
     return Monitor(env, info_keywords=("is_success", "end_reason", "deaths", "training_reset"))
 
@@ -88,6 +108,11 @@ def parser():
         "--freeze-memory",
         action="store_true",
         help="Recurrent parents: keep the CNN and actor LSTM fixed (see freeze_memory)",
+    )
+    p.add_argument(
+        "--aux-coef",
+        type=float,
+        help="Recurrent parents: add the memory auxiliary loss at this weight (e.g. 0.1)",
     )
     p.add_argument("--device", default="cuda")
     p.add_argument(
@@ -160,21 +185,50 @@ def main(argv=None):
             overrides["learning_rate"] = args.learning_rate
         if args.target_kl is not None:
             overrides["target_kl"] = args.target_kl
-        model = ALGORITHMS[algorithm].load(
-            args.parent / "final.zip",
-            env=env,
-            device=args.device,
-            seed=args.seed,
-            # Schedules are pickled functions whose bytecode only runs on the Python
-            # that saved them (Lambda 3.11 crashes 3.12 with SIGTRAP). Rebuild them
-            # from plain values; lr_schedule is rebuilt from learning_rate on setup.
-            custom_objects={
-                "_last_lstm_states": None,
-                "clip_range": args.clip_range,
-                "lr_schedule": None,
-            },
-            **overrides,
-        )
+        # Schedules are pickled functions whose bytecode only runs on the Python
+        # that saved them (Lambda 3.11 crashes 3.12 with SIGTRAP). Rebuild them
+        # from plain values; lr_schedule is rebuilt from learning_rate on setup.
+        portable = {"_last_lstm_states": None, "clip_range": args.clip_range, "lr_schedule": None}
+        callbacks = [EpisodeCallback()]
+        head_source = None
+        if args.aux_coef is not None:
+            if algorithm != "lstm":
+                p.error("--aux-coef needs a recurrent (lstm) parent")
+            if args.freeze_memory:
+                p.error("--aux-coef trains the memory; do not combine with --freeze-memory")
+            from context_aux import ContextCallback
+            from context_experiment import convert_parent
+
+            source = ALGORITHMS[algorithm].load(
+                args.parent / "final.zip", device=args.device, custom_objects=portable
+            )
+            for key in ("learning_rate", "target_kl"):
+                if key in overrides:
+                    setattr(source, key, overrides[key])
+            model = convert_parent(
+                source,
+                env,
+                seed=args.seed,
+                backprop=True,
+                device=args.device,
+                n_steps=overrides.get("n_steps"),
+                batch_size=overrides.get("batch_size"),
+                targets="memory",
+            )
+            model.context_coef = args.aux_coef
+            if (args.parent / "memory_head.pt").exists():
+                attach_memory_head(model, args.parent / "memory_head.pt")
+                head_source = str((args.parent / "memory_head.pt").resolve())
+            callbacks.insert(0, ContextCallback())
+        else:
+            model = ALGORITHMS[algorithm].load(
+                args.parent / "final.zip",
+                env=env,
+                device=args.device,
+                seed=args.seed,
+                custom_objects=portable,
+                **overrides,
+            )
         if abs(model.gamma - args.gamma) > 1e-12:
             p.error("Parent PPO gamma differs from its navigation gamma")
         model.set_random_seed(args.seed)
@@ -202,6 +256,17 @@ def main(argv=None):
             "created_utc": datetime.now(UTC).isoformat(),
             "arguments": {k: str(v) if isinstance(v, Path) else v for k, v in vars(args).items()},
             "frozen_parameters": frozen,
+            "auxiliary": None
+            if args.aux_coef is None
+            else {
+                "training_class": "context_aux.ContextPPO",
+                "targets": "memory",
+                "coef": args.aux_coef,
+                "backprop": True,
+                "memory_head_from": head_source,
+                "replay_masked_targets": "battle_aux.HISTORY; owned_gt1 until a battle "
+                "or an owned-count change in the episode",
+            },
             "optimizer": {
                 "learning_rate": model.learning_rate,
                 "target_kl": model.target_kl,
@@ -254,7 +319,7 @@ def main(argv=None):
             total_timesteps=args.timesteps,
             reset_num_timesteps=False,
             callback=[
-                EpisodeCallback(),
+                *callbacks,
                 CheckpointCallback(
                     save_freq=max(262144 // args.num_envs, 1),
                     save_path=str(args.output / "checkpoints"),
