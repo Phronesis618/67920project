@@ -348,9 +348,10 @@ class BattleReplay(gym.Wrapper):
     in the area) end when the player leaves the area's map or after
     ``max_area_actions``; the LSTM therefore sees every encounter that decides whether
     a later catch is legal. Ends are time-limit-style truncations (the game continues),
-    so SB3 bootstraps. Any single battle lasting ``max_battle_actions`` is truncated
-    with ``timeout_penalty``. LSTM hidden state resets as at any episode. The bank is
-    fixed for the whole run.
+    so SB3 bootstraps. Any single battle lasting ``max_battle_actions`` instead
+    terminates with ``timeout_penalty``, like a loss: bootstrapping it would make a
+    stall to the cap worth more than losing. LSTM hidden state resets as at any
+    episode. The bank is fixed for the whole run.
     """
 
     def __init__(
@@ -359,7 +360,7 @@ class BattleReplay(gym.Wrapper):
         bank,
         seed=0,
         trainer_share=0.5,
-        max_battle_actions=1024,
+        max_battle_actions=256,
         timeout_penalty=1.0,
         config_sha=None,
         area_share=0.0,
@@ -451,7 +452,12 @@ class BattleReplay(gym.Wrapper):
                 end = "left_area"
             elif self.actions >= self.max_area_actions:
                 end = "area_timeout"
-            if end:
+            if end == "battle_timeout":
+                # Scored like a loss (which terminates): no bootstrap, so a stall to the
+                # cap cannot be worth more than losing the fight.
+                terminated = True
+                info = dict(info, end_reason=end)
+            elif end:
                 truncated = True
                 info = dict(info, end_reason=end)
         if terminated or truncated:

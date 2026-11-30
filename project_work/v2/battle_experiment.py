@@ -95,7 +95,7 @@ def parser():
     p.add_argument("--num-envs", type=int, default=16)
     p.add_argument("--replay-workers", type=int, help="Default: half of --num-envs")
     p.add_argument("--trainer-share", type=float, default=0.5)
-    p.add_argument("--max-battle-actions", type=int, default=1024)
+    p.add_argument("--max-battle-actions", type=int, default=256)
     p.add_argument("--area-share", type=float, default=0.0, help="Replay starts in fresh areas")
     p.add_argument("--max-area-actions", type=int, default=2048)
     p.add_argument("--reward-preset", choices=sorted(PRESETS), default="dense")
@@ -298,7 +298,8 @@ def main(argv=None):
             "win = 10 x party HP fraction at exit, flee 0, legal catch +5, illegal catch or other "
             "violation -10, wipe in battle -10, battle stalled to the cap -10. Area replay "
             "starts (fresh area, no encounter yet) end on leaving the map. Replay workers start at fixed battle snapshots and truncate "
-            "at battle exit or max_battle_actions (with penalty). RAM is privileged reward/"
+            "at battle exit; a battle reaching max_battle_actions terminates (no bootstrap, "
+            "like a loss) with the stall penalty. RAM is privileged reward/"
             "reset information only; actor inputs and action set unchanged. Evaluation must "
             "still use original starts.",
             **git_metadata(),

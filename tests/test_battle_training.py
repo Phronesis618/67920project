@@ -307,7 +307,9 @@ def test_battle_replay_timeout_share_and_integrity(snapshot_pyboy, config, tmp_p
         for _ in range(5):
             assert env.reset()[1]["battle_source"]["battle"] == 1
         results = [env.step(4) for _ in range(3)]
-        assert [r[3] for r in results] == [False, False, True]
+        # A stall to the cap ends like a loss: terminated, never bootstrapped.
+        assert [r[2] for r in results] == [False, False, True]
+        assert not any(r[3] for r in results)
         assert results[-1][4]["end_reason"] == "battle_timeout"
         with pytest.raises(ValueError, match="different environment config"):
             BattleReplay(RedGymEnv(cfg), tmp_path / "bank", config_sha="other")
@@ -332,7 +334,7 @@ def test_late_snapshot_gets_its_whole_battle_not_the_old_remaining_horizon(
     try:
         assert env.reset()[1]["restart_original_step"] == 3
         results = [env.step(4) for _ in range(3)]
-        assert [r[3] for r in results] == [False, False, True]
+        assert [r[2] for r in results] == [False, False, True]
         assert results[-1][4]["end_reason"] == "battle_timeout"
         assert results[-1][4]["episode_steps"] == 3
     finally:
@@ -510,7 +512,8 @@ def test_area_start_runs_through_battles_and_ends_on_leaving_the_map(
         env.reset()
         battle(env.unwrapped.pyboy, 2)
         results = [env.step(4) for _ in range(3)]
-        assert results[-1][3] and results[-1][4]["end_reason"] == "battle_timeout"
+        assert results[-1][2] and not results[-1][3]
+        assert results[-1][4]["end_reason"] == "battle_timeout"
         assert results[-1][1] < results[0][1] - 0.5  # timeout penalty applied
 
         env.reset()
