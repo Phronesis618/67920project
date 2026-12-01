@@ -43,7 +43,13 @@ NAMES = tuple(name for name, _ in LABELS)
 # (project_work/v2/context_aux.py) that they do not already cover. Party HP and poison
 # are shared. Battle type is a 3-way class (overworld / wild / trainer) and antidote
 # availability a yes/no; both are derived from stored data, so old datasets still work.
-TARGETS = LABELS + (("battle_type", "categorical"), ("has_antidote", "binary"))
+# lead_level (party slot 1 level / level cap) came later; datasets stored before it have
+# no level, so it is masked out for them (see ``targets_from``).
+TARGETS = LABELS + (
+    ("battle_type", "categorical"),
+    ("has_antidote", "binary"),
+    ("lead_level", "regression"),
+)
 TARGET_NAMES = tuple(name for name, _ in TARGETS)
 KINDS = tuple(kind for _, kind in TARGETS)
 WIDTHS = {"binary": 1, "regression": 1, "categorical": 3}
@@ -54,13 +60,20 @@ for _name, _kind in TARGETS:
 HEAD_DIM = _start
 
 
-def targets_from(labels, mask, battle):
-    """Extend stored RAM labels with the derived targets; class indices for categories."""
+def targets_from(labels, mask, battle, lead_level=None):
+    """Extend stored RAM labels with the derived targets; class indices for categories.
+
+    ``lead_level`` (already scaled) is optional: without it the target is masked out.
+    """
     labels, mask, battle = np.asarray(labels), np.asarray(mask), np.asarray(battle)
     battle_type = np.where(np.isin(battle, (0, 1, 2)), battle, -1).astype(np.float32)
     antidotes = NAMES.index("antidotes")
-    extra = np.stack([battle_type, (labels[:, antidotes] > 0).astype(np.float32)], 1)
-    extra_mask = np.stack([battle_type >= 0, mask[:, antidotes] > 0], 1).astype(np.float32)
+    known = lead_level is not None
+    level = np.asarray(lead_level if known else np.zeros(len(battle)), dtype=np.float32)
+    extra = np.stack([battle_type, (labels[:, antidotes] > 0).astype(np.float32), level], 1)
+    extra_mask = np.stack(
+        [battle_type >= 0, mask[:, antidotes] > 0, np.full(len(battle), known)], 1
+    ).astype(np.float32)
     return (
         np.concatenate([labels, extra], 1).astype(np.float32),
         np.concatenate([mask.astype(np.float32), extra_mask], 1),
@@ -230,9 +243,15 @@ def menu_peek(env, kind, last_wild_step):
     return None
 
 
+def lead_level(env):
+    """Party slot 1's level over the level cap (about 0..1; 0 with no party)."""
+    mons = env.read_party_mons()
+    return min(mons[0].level / (env.level_cap or 100), 2.0) if mons else 0.0
+
+
 def memory_target(env, last_wild_step):
     """All targets and their masks for the current observation, as one flat vector."""
     labels, mask = read_labels(env, last_wild_step)
     battle = np.array([env.read_m(BATTLE_TYPE_ADDRESS)])
-    targets, target_mask = targets_from(labels[None], mask[None], battle)
+    targets, target_mask = targets_from(labels[None], mask[None], battle, [lead_level(env)])
     return np.concatenate([targets[0], target_mask[0]]).astype(np.float32)

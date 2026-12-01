@@ -261,3 +261,22 @@ def test_menu_peeks_are_spliced_flagged_and_leave_the_replay_verified(
     assert np.load(episode / "features.npy").shape[0] == len(peek)
     assert meta["peek_actions"] == 12 and sum(meta["peeks"].values()) == 5
     assert not peek[0] and peek[1:4].all() and not peek[4]  # peek follows its source step
+
+
+def test_lead_level_is_known_online_and_masked_for_stored_datasets(fake_pyboy, config):
+    from lstm_memory import memory_target
+
+    labels = np.zeros((2, len(NAMES)), np.float32)
+    mask = np.ones((2, len(NAMES)), np.uint8)
+    level = TARGET_NAMES.index("lead_level")
+    _, stored = targets_from(labels, mask, np.array([0, 1], np.uint8))
+    assert stored[:, level].tolist() == [0, 0]  # old datasets never recorded the level
+    env = RedGymEnv(dict(config, max_steps=4))
+    try:
+        env.reset(seed=0)
+        env.pyboy.set_mon(level=7)
+        target = memory_target(env, 0)
+        n = len(TARGET_NAMES)
+        assert target[level] == pytest.approx(7 / env.level_cap) and target[n + level] == 1
+    finally:
+        env.close()

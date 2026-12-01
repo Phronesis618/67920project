@@ -22,8 +22,11 @@ from pathlib import Path
 
 # Unfrozen arms that change only what a wild win earns (a share of the outcome
 # preset's 10 x HP): trainerwin pays wins in trainer battles only; wildlow pays a wild
-# win 1.5 x HP, so several wins cannot outweigh one wipe (-10).
-WILD_WIN_SHARE = {"trainerwin": 0.0, "wildlow": 0.15}
+# win 1.5 x HP, so several wins cannot outweigh one wipe (-10). The gamma arms are
+# trainerwin with less discounting (--gamma), twauxgamma also with the memory
+# auxiliary loss (lead_level among its targets).
+WILD_WIN_SHARE = {"trainerwin": 0.0, "wildlow": 0.15, "twgamma": 0.0, "twauxgamma": 0.0}
+GAMMA_ARMS = ("twgamma", "twauxgamma")
 
 
 def build(args):
@@ -160,8 +163,10 @@ def build(args):
             ]
             if arm == "frozen":
                 command.append("--freeze-memory")
-            if arm == "aux":
+            if arm in ("aux", "twauxgamma"):
                 command += ["--aux-coef", str(args.aux_coef)]
+            if arm in GAMMA_ARMS:
+                command += ["--gamma", str(args.gamma)]
             if arm in WILD_WIN_SHARE:
                 command += ["--wild-win-hp-scale", str(WILD_WIN_SHARE[arm])]
             jobs.append(
@@ -205,7 +210,8 @@ def build(args):
                 f"auxiliary loss at {args.aux_coef}, head reattached from memory_head.pt, "
                 "history-only targets masked on snapshot starts), trainerwin (unfrozen, wild "
                 "wins earn nothing), wildlow (unfrozen, a wild win earns 1.5 x HP instead of "
-                "10 x HP). Outcome preset, replay battle cap 4096 with a stall scored as a "
+                f"10 x HP), twgamma (trainerwin at gamma {args.gamma}), twauxgamma "
+                "(twgamma plus the memory auxiliary loss, lead_level included). Outcome preset, replay battle cap 4096 with a stall scored as a "
                 "terminal loss, trainer share 0.5, area share 0.5, "
                 "lr 1e-4, target KL 0.03, memory-consistent screened bank"
                 + (
@@ -243,6 +249,7 @@ def main(argv=None):
         default=["unfrozen", "frozen"],
     )
     p.add_argument("--aux-coef", type=float, default=0.1)
+    p.add_argument("--gamma", type=float, default=0.9999, help="For the gamma arms")
     p.add_argument("--python", required=True)
     p.add_argument("--seeds", type=int, nargs="+", default=[0, 1, 2])
     p.add_argument("--timesteps", type=int, default=1048576)

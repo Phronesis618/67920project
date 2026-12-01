@@ -6,7 +6,8 @@ a fresh LSTM: facts settled before the snapshot (areas used, item counts, event 
 time since the last wild battle) were never observed, so they are masked out rather
 than taught as guesses. "More than one Pokemon" stays a target there once it can be
 known: after a battle starts in the episode (the battle intro draws the player's party
-as Poke Ball icons) or after the owned count changes (a catch the LSTM watched).
+as Poke Ball icons) or after the owned count changes (a catch the LSTM watched). The
+lead's level is likewise a target there only after a battle starts (its box shows it).
 """
 
 import gymnasium as gym
@@ -26,6 +27,7 @@ HISTORY = (
 N = len(lstm_memory.TARGETS)
 HISTORY_COLUMNS = tuple(lstm_memory.TARGET_NAMES.index(n) for n in HISTORY)
 OWNED_COLUMN = lstm_memory.TARGET_NAMES.index("owned_gt1")
+LEVEL_COLUMN = lstm_memory.TARGET_NAMES.index("lead_level")
 
 
 def owned(env):
@@ -52,6 +54,8 @@ class BattleMemoryLabels(gym.Wrapper):
                 target[N + column] = 0.0
             if not (self.saw_battle or owned(base) != self.start_owned):
                 target[N + OWNED_COLUMN] = 0.0
+            if not self.saw_battle:  # the level is drawn only in battle
+                target[N + LEVEL_COLUMN] = 0.0
         return target
 
     def step(self, action):

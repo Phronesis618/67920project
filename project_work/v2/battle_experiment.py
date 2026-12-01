@@ -19,6 +19,7 @@ from datetime import UTC, datetime
 from functools import partial
 from pathlib import Path
 
+import lstm_memory
 from battle_training import (
     PRESET_PENALTIES,
     PRESETS,
@@ -53,13 +54,21 @@ def freeze_memory(policy):
 
 def attach_memory_head(model, path):
     """Load an exported memory_head.pt into a ContextPPO's prediction head."""
-    import lstm_memory
     import torch as th
 
     head = th.load(path, map_location=model.device)
-    if head["targets"] != list(lstm_memory.TARGET_NAMES):
+    names = list(head["targets"])
+    current = list(lstm_memory.TARGET_NAMES)
+    # A head exported before later targets were appended keeps its rows; new targets
+    # (e.g. lead_level) start from the fresh initialisation.
+    if names != current[: len(names)]:
         raise ValueError("memory_head.pt was trained on a different target layout")
-    model.policy.context_head.load_state_dict(head["state_dict"])
+    target = model.policy.context_head
+    rows = lstm_memory.HEAD_SLICES[names[-1]].stop
+    with th.no_grad():
+        target.weight[:rows] = head["state_dict"]["weight"]
+        target.bias[:rows] = head["state_dict"]["bias"]
+    return names
 
 
 def make_env(config, output, rank, route_workers, args, weights, config_sha):
@@ -105,6 +114,12 @@ def parser():
     p.add_argument("--learning-rate", type=float, help="Default: parent's")
     p.add_argument("--target-kl", type=float, help="Default: parent's (none)")
     p.add_argument("--clip-range", type=float, default=0.2, help="Parents used constant 0.2")
+    p.add_argument(
+        "--gamma",
+        dest="discount",
+        type=float,
+        help="Default: parent's. Sets PPO gamma and the navigation shaping gamma together",
+    )
     p.add_argument(
         "--freeze-memory",
         action="store_true",
@@ -172,6 +187,13 @@ def main(argv=None):
         args.max_battle_actions = min(args.max_battle_actions, 64)
         args.max_area_actions = min(args.max_area_actions, 128)
     args.gamma = float(config.get("navigation_gamma", 0.9995))
+    parent_gamma = args.gamma
+    if args.discount is not None:
+        if not 0 < args.discount <= 1:
+            p.error("--gamma must be in (0, 1]")
+        # Potential-based path shaping keeps the optimal policy only at PPO's gamma, so
+        # both change together. The bank check above uses the parent's config.
+        config["navigation_gamma"] = args.gamma = args.discount
     args.output.mkdir(parents=True, exist_ok=True)
     route_workers = args.num_envs - replay_workers
     factories = [
@@ -186,12 +208,14 @@ def main(argv=None):
             overrides["learning_rate"] = args.learning_rate
         if args.target_kl is not None:
             overrides["target_kl"] = args.target_kl
+        if args.discount is not None:
+            overrides["gamma"] = args.discount
         # Schedules are pickled functions whose bytecode only runs on the Python
         # that saved them (Lambda 3.11 crashes 3.12 with SIGTRAP). Rebuild them
         # from plain values; lr_schedule is rebuilt from learning_rate on setup.
         portable = {"_last_lstm_states": None, "clip_range": args.clip_range, "lr_schedule": None}
         callbacks = [EpisodeCallback()]
-        head_source = None
+        head_source, head_targets = None, None
         if args.aux_coef is not None:
             if algorithm != "lstm":
                 p.error("--aux-coef needs a recurrent (lstm) parent")
@@ -203,7 +227,9 @@ def main(argv=None):
             source = ALGORITHMS[algorithm].load(
                 args.parent / "final.zip", device=args.device, custom_objects=portable
             )
-            for key in ("learning_rate", "target_kl"):
+            if abs(source.gamma - parent_gamma) > 1e-12:
+                p.error("Parent PPO gamma differs from its navigation gamma")
+            for key in ("learning_rate", "target_kl", "gamma"):
                 if key in overrides:
                     setattr(source, key, overrides[key])
             model = convert_parent(
@@ -218,7 +244,7 @@ def main(argv=None):
             )
             model.context_coef = args.aux_coef
             if (args.parent / "memory_head.pt").exists():
-                attach_memory_head(model, args.parent / "memory_head.pt")
+                head_targets = attach_memory_head(model, args.parent / "memory_head.pt")
                 head_source = str((args.parent / "memory_head.pt").resolve())
             callbacks.insert(0, ContextCallback())
         else:
@@ -265,8 +291,10 @@ def main(argv=None):
                 "coef": args.aux_coef,
                 "backprop": True,
                 "memory_head_from": head_source,
+                "head_targets_loaded": head_targets,
+                "targets_list": list(lstm_memory.TARGET_NAMES),
                 "replay_masked_targets": "battle_aux.HISTORY; owned_gt1 until a battle "
-                "or an owned-count change in the episode",
+                "or an owned-count change in the episode; lead_level until a battle",
             },
             "optimizer": {
                 "learning_rate": model.learning_rate,
@@ -276,6 +304,7 @@ def main(argv=None):
                 "batch_size": model.batch_size,
                 "n_epochs": model.n_epochs,
                 "gamma": model.gamma,
+                "parent_gamma": parent_gamma,
             },
             "battle": {
                 "route_workers": route_workers,

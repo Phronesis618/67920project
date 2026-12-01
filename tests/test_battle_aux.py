@@ -1,7 +1,7 @@
 import numpy as np
 import pytest
 import torch
-from battle_aux import HISTORY_COLUMNS, OWNED_COLUMN, BattleMemoryLabels, N
+from battle_aux import HISTORY_COLUMNS, LEVEL_COLUMN, OWNED_COLUMN, BattleMemoryLabels, N
 from battle_experiment import attach_memory_head
 from battle_training import BattleReplay
 from context_experiment import convert_parent
@@ -43,6 +43,7 @@ def test_battle_starts_mask_history_but_keep_party_size(snapshot_pyboy, config, 
         target = env.step(4)[4]["context_target_before_action"]
         assert not any(valid(target, c) for c in HISTORY_COLUMNS)
         assert valid(target, OWNED_COLUMN)  # the battle intro shows the party
+        assert valid(target, LEVEL_COLUMN)  # the player's box shows the level
         assert valid(target, TARGET_NAMES.index("party_hp"))
     finally:
         env.close()
@@ -60,7 +61,8 @@ def test_area_starts_learn_party_size_only_after_a_battle_or_catch(
     env = BattleMemoryLabels(BattleReplay(RedGymEnv(cfg), tmp_path / "area", area_share=1.0))
     try:
         env.reset(seed=0)
-        assert not valid(env.step(4)[4]["context_target_before_action"], OWNED_COLUMN)
+        first = env.step(4)[4]["context_target_before_action"]
+        assert not valid(first, OWNED_COLUMN) and not valid(first, LEVEL_COLUMN)
 
         def catch(p):
             p.memory[0xD163] = 2
@@ -113,4 +115,27 @@ def test_aux_worker_stack_logs_finished_episodes(fake_pyboy, config, tmp_path):
         assert "context_target_before_action" in info
         assert (tmp_path / "episodes-0.jsonl").read_text().count("\n") == 1
     finally:
+        env.close()
+
+
+def test_head_exported_before_lead_level_keeps_its_rows(tmp_path):
+    from lstm_memory import HEAD_SLICES
+
+    torch.set_num_threads(1)
+    base_env, env = DummyVecEnv([TinyPixels]), DummyVecEnv([MemoryPixels])
+    try:
+        parent = RecurrentPPO("MultiInputLstmPolicy", base_env, n_steps=8, batch_size=8, seed=1)
+        model = convert_parent(parent, env, seed=1, backprop=True, device="cpu", targets="memory")
+        head = model.policy.context_head
+        new_rows = HEAD_SLICES["lead_level"]
+        fresh = head.weight[new_rows].detach().clone()
+        old = list(TARGET_NAMES[:-1])
+        rows = HEAD_SLICES[old[-1]].stop
+        weights = {"weight": torch.randn(rows, head.in_features), "bias": torch.randn(rows)}
+        torch.save({"state_dict": weights, "targets": old}, tmp_path / "memory_head.pt")
+        assert attach_memory_head(model, tmp_path / "memory_head.pt") == old
+        np.testing.assert_array_equal(head.weight[:rows].detach(), weights["weight"])
+        np.testing.assert_array_equal(head.weight[new_rows].detach(), fresh)
+    finally:
+        base_env.close()
         env.close()

@@ -159,3 +159,28 @@ def test_wild_win_arms_set_the_wild_win_share(tmp_path):
         assert command[command.index("--wild-win-hp-scale") + 1] == share
         assert "--freeze-memory" not in command and "--aux-coef" not in command
     assert "--wild-win-hp-scale" not in jobs.get("train-unfrozen-s0", [])
+
+
+def test_gamma_arms_lower_discounting_and_one_adds_the_auxiliary_loss(tmp_path):
+    root = tmp_path / "root"
+    (root / "runs/campaign-route-replay-20261127/runs/ppo-tail-s0").mkdir(parents=True)
+    queue = tmp_path / "campaign" / "queue.json"
+    build_battle_memory_queue.main(
+        [
+            "--root", str(root),
+            "--source", str(tmp_path / "src"),
+            "--reuse-parents", str(tmp_path / "old"),
+            "--bank", str(tmp_path / "old/bank"),
+            "--arms", "twgamma", "twauxgamma",
+            "--seeds", "0",
+            "--output", str(queue),
+            "--python", "py",
+        ]
+    )  # fmt: skip
+    jobs = {j["id"]: j["command"] for j in json.loads(queue.read_text())["jobs"]}
+    for arm in ("twgamma", "twauxgamma"):
+        command = jobs[f"train-{arm}-s0"]
+        assert command[command.index("--gamma") + 1] == "0.9999"
+        assert command[command.index("--wild-win-hp-scale") + 1] == "0.0"
+    assert "--aux-coef" not in jobs["train-twgamma-s0"]
+    assert jobs["train-twauxgamma-s0"][jobs["train-twauxgamma-s0"].index("--aux-coef") + 1] == "0.1"
