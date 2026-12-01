@@ -97,6 +97,7 @@ class BattleRewardWeights:
     overtime_after: int = 512  # actions within one battle before overtime applies
     overtime: float = 0.001  # per battle action beyond overtime_after
     win_hp_scaled: float = 0.0  # per win, times party HP fraction at battle exit
+    wild_win_hp_scale: float = 1.0  # share of win_hp_scaled a wild win earns
     loss: float = 0.0  # when the party wipes during a battle
     legal_catch: float = 0.0  # per catch the rules allow (an illegal one is a violation)
 
@@ -246,7 +247,8 @@ class BattleReward(gym.Wrapper):
             self.totals[f"{kind}_battles"] += 1
             if won:
                 terms[f"{kind}_win"] += scale * getattr(w, f"{kind}_win")
-                terms["win_hp"] += scale * w.win_hp_scaled * base.read_hp_fraction()
+                share = 1.0 if kind == "trainer" else w.wild_win_hp_scale
+                terms["win_hp"] += scale * share * w.win_hp_scaled * base.read_hp_fraction()
                 self.totals[f"{kind}_wins"] += 1
             self.enemy = None
         if (previous or now) and base.tracker.wiped and not self.lost:

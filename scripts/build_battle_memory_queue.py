@@ -20,6 +20,11 @@ import argparse
 import json
 from pathlib import Path
 
+# Unfrozen arms that change only what a wild win earns (a share of the outcome
+# preset's 10 x HP): trainerwin pays wins in trainer battles only; wildlow pays a wild
+# win 1.5 x HP, so several wins cannot outweigh one wipe (-10).
+WILD_WIN_SHARE = {"trainerwin": 0.0, "wildlow": 0.15}
+
 
 def build(args):
     campaign = args.output.parent
@@ -157,6 +162,8 @@ def build(args):
                 command.append("--freeze-memory")
             if arm == "aux":
                 command += ["--aux-coef", str(args.aux_coef)]
+            if arm in WILD_WIN_SHARE:
+                command += ["--wild-win-hp-scale", str(WILD_WIN_SHARE[arm])]
             jobs.append(
                 {
                     "id": f"train-{arm}-s{seed}",
@@ -196,7 +203,10 @@ def build(args):
                 f"{args.arms} per seed, {args.timesteps} actions each: unfrozen (no auxiliary "
                 "loss), frozen (CNN + actor LSTM fixed, no auxiliary loss), aux (memory "
                 f"auxiliary loss at {args.aux_coef}, head reattached from memory_head.pt, "
-                "history-only targets masked on snapshot starts). Outcome preset, trainer share 0.5, area share 0.5, "
+                "history-only targets masked on snapshot starts), trainerwin (unfrozen, wild "
+                "wins earn nothing), wildlow (unfrozen, a wild win earns 1.5 x HP instead of "
+                "10 x HP). Outcome preset, replay battle cap 4096 with a stall scored as a "
+                "terminal loss, trainer share 0.5, area share 0.5, "
                 "lr 1e-4, target KL 0.03, memory-consistent screened bank"
                 + (
                     f" plus entry snapshots of every recorded evaluation battle ({args.captures}, "
@@ -227,7 +237,10 @@ def main(argv=None):
     p.add_argument("--capture-per-group", type=int, default=128)
     p.add_argument("--bank", type=Path, help="Reuse this built bank; no build job")
     p.add_argument(
-        "--arms", nargs="+", choices=("unfrozen", "frozen", "aux"), default=["unfrozen", "frozen"]
+        "--arms",
+        nargs="+",
+        choices=("unfrozen", "frozen", "aux", *WILD_WIN_SHARE),
+        default=["unfrozen", "frozen"],
     )
     p.add_argument("--aux-coef", type=float, default=0.1)
     p.add_argument("--python", required=True)

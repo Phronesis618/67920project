@@ -11,7 +11,7 @@ import re
 from collections import Counter, defaultdict
 from pathlib import Path
 
-ARMS = ("parent", "unfrozen", "frozen", "aux")
+ARMS = ("parent", "unfrozen", "frozen", "aux", "trainerwin", "wildlow")
 
 
 def summarise(summary):

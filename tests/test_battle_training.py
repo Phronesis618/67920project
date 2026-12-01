@@ -566,3 +566,25 @@ def test_freeze_memory_keeps_cnn_and_actor_lstm_and_trains_the_rest():
         )
     finally:
         env.close()
+
+
+@pytest.mark.parametrize("share, expected", [(1.0, 2.5), (0.15, 0.375), (0.0, None)])
+def test_wild_win_hp_scale_sets_what_a_wild_win_earns(fake_pyboy, config, share, expected):
+    from dataclasses import replace
+
+    weights = replace(PRESETS["outcome"], wild_win_hp_scale=share)
+    env = BattleReward(RedGymEnv(dict(config, max_steps=8)), weights, gamma=1.0)
+    try:
+        env.reset(seed=0)
+        win = [
+            lambda p: (enemy(p, 7, 0), p.set_mon(level=6, hp=5)),  # 5/20 HP, under cap
+            lambda p: battle(p, 0),
+        ]
+        start = lambda p: (p.set_mon(level=6), battle(p, 1), enemy(p, 7, 20))
+        last = script(env, [start, *win])[-1]
+        assert last.get("win_hp") == (None if expected is None else pytest.approx(expected))
+        env.reset(seed=0)
+        trainer = script(env, [lambda p: (battle(p, 2), enemy(p, 5, 20)), *win])
+        assert trainer[-1] == {"win_hp": pytest.approx(2.5)}  # trainer wins: full 10 x HP
+    finally:
+        env.close()
