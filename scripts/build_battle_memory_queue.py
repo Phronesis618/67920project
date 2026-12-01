@@ -24,9 +24,17 @@ from pathlib import Path
 # preset's 10 x HP): trainerwin pays wins in trainer battles only; wildlow pays a wild
 # win 1.5 x HP, so several wins cannot outweigh one wipe (-10). The gamma arms are
 # trainerwin with less discounting (--gamma), twauxgamma also with the memory
-# auxiliary loss (lead_level among its targets).
-WILD_WIN_SHARE = {"trainerwin": 0.0, "wildlow": 0.15, "twgamma": 0.0, "twauxgamma": 0.0}
-GAMMA_ARMS = ("twgamma", "twauxgamma")
+# auxiliary loss (lead_level among its targets). twlevel is twgamma plus the battle
+# reward's level term: +1 per party level gained, counted only up to the level cap.
+WILD_WIN_SHARE = {
+    "trainerwin": 0.0,
+    "wildlow": 0.15,
+    "twgamma": 0.0,
+    "twauxgamma": 0.0,
+    "twlevel": 0.0,
+}
+GAMMA_ARMS = ("twgamma", "twauxgamma", "twlevel")
+LEVEL_REWARD = {"twlevel": 1.0}
 
 
 def build(args):
@@ -169,6 +177,8 @@ def build(args):
                 command += ["--gamma", str(args.gamma)]
             if arm in WILD_WIN_SHARE:
                 command += ["--wild-win-hp-scale", str(WILD_WIN_SHARE[arm])]
+            if arm in LEVEL_REWARD:
+                command += ["--level", str(LEVEL_REWARD[arm])]
             jobs.append(
                 {
                     "id": f"train-{arm}-s{seed}",
@@ -211,7 +221,8 @@ def build(args):
                 "history-only targets masked on snapshot starts), trainerwin (unfrozen, wild "
                 "wins earn nothing), wildlow (unfrozen, a wild win earns 1.5 x HP instead of "
                 f"10 x HP), twgamma (trainerwin at gamma {args.gamma}), twauxgamma "
-                "(twgamma plus the memory auxiliary loss, lead_level included). Outcome preset, replay battle cap 4096 with a stall scored as a "
+                "(twgamma plus the memory auxiliary loss, lead_level included), twlevel (twgamma "
+                "plus +1 per party level gained up to the level cap). Outcome preset, replay battle cap 4096 with a stall scored as a "
                 "terminal loss, trainer share 0.5, area share 0.5, "
                 "lr 1e-4, target KL 0.03, memory-consistent screened bank"
                 + (
