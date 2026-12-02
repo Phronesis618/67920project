@@ -84,6 +84,11 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
             config_sha=config_sha,
             area_share=args.area_share,
             max_area_actions=args.max_area_actions,
+            multi_bank=args.multi_bank,
+            multi_share=args.multi_share,
+            poison_bank=args.poison_bank,
+            poison_share=args.poison_share,
+            max_poison_actions=args.max_poison_actions,
         )
     env = BattleReward(env, weights, gamma=args.gamma, rom=args.rom)
     env = EpisodeLog(env, output / f"episodes-{rank}.jsonl", rank)
@@ -107,6 +112,11 @@ def parser():
     p.add_argument("--max-battle-actions", type=int, default=4096)
     p.add_argument("--area-share", type=float, default=0.0, help="Replay starts in fresh areas")
     p.add_argument("--max-area-actions", type=int, default=2048)
+    p.add_argument("--multi-bank", type=Path, help="Battle snapshots with 2+ Pokemon")
+    p.add_argument("--multi-share", type=float, default=0.0, help="Replay starts from it")
+    p.add_argument("--poison-bank", type=Path, help="Poisoned overworld snapshots")
+    p.add_argument("--poison-share", type=float, default=0.0, help="Replay starts from it")
+    p.add_argument("--max-poison-actions", type=int, default=512)
     p.add_argument("--reward-preset", choices=sorted(PRESETS), default="dense")
     p.add_argument("--battle-timeout-penalty", type=float, help="Default: preset's")
     p.add_argument("--death-penalty", type=float, help="Default: preset's")
@@ -160,6 +170,23 @@ def main(argv=None):
     bank_rows, bank_manifest = load_bank(args.bank)
     if bank_manifest["config_sha256"] != config_sha:
         p.error("Battle bank was captured under a different environment config")
+    extra_banks = {}
+    for name in ("multi", "poison"):
+        path, share = getattr(args, f"{name}_bank"), getattr(args, f"{name}_share")
+        if share > 0 and path is None:
+            p.error(f"--{name}-share needs --{name}-bank")
+        if share > 0:
+            rows, manifest = load_bank(path)
+            if manifest["config_sha256"] != config_sha:
+                p.error(f"{name} bank was captured under a different environment config")
+            extra_banks[name] = {
+                "bank": str(path.resolve()),
+                "rows": len(rows),
+                "share": share,
+                "manifest": manifest,
+            }
+    if args.area_share + args.multi_share + args.poison_share > 1:
+        p.error("Area, multi and poison shares must sum to at most 1")
     preset = asdict(PRESETS[args.reward_preset])
     preset.update(
         {
@@ -319,6 +346,8 @@ def main(argv=None):
                 "bank": str(args.bank.resolve()),
                 "bank_manifest": bank_manifest,
                 "bank_rows": len(bank_rows),
+                "extra_banks": extra_banks,
+                "max_poison_actions": args.max_poison_actions,
             },
             "contract": "Parent route reward retained and extended for every worker by the "
             f"'{args.reward_preset}' battle preset (weights above; wild terms off at the level "
@@ -326,7 +355,11 @@ def main(argv=None):
             "rejected trainer RUN and overtime, death and violation penalties. outcome: only "
             "win = 10 x party HP fraction at exit, flee 0, legal catch +5, illegal catch or other "
             "violation -10, wipe in battle -10, battle stalled to the cap -10. Area replay "
-            "starts (fresh area, no encounter yet) end on leaving the map. Replay workers start at fixed battle snapshots and truncate "
+            "starts (fresh area, no encounter yet) end on leaving the map. Multi starts are battle "
+            "starts with 2+ Pokemon in the party; poison starts (living poisoned Pokemon, antidote "
+            "in the bag) end on an overworld antidote cure or after max_poison_actions. "
+            "antidote_cure and overworld_loss weights (above) reward a cure and charge a wipe "
+            "outside battle for every worker. Replay workers start at fixed battle snapshots and truncate "
             "at battle exit; a battle reaching max_battle_actions terminates (no bootstrap, "
             "like a loss) with the stall penalty. RAM is privileged reward/"
             "reset information only; actor inputs and action set unchanged. Evaluation must "

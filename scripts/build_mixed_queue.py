@@ -1,0 +1,178 @@
+"""Queue mixed-start training: navigation, battles (one or more Pokemon) and poison cures.
+
+One arm, several training seeds per fixed parent (``--parents`` x ``--train-seeds``).
+Each run continues its parent with battle_experiment.py: half the workers play the
+original route; the rest start at area snapshots (fresh area), single-Pokemon battle
+snapshots, multi-Pokemon battle snapshots and poisoned-overworld snapshots in the
+given shares. Rewards: the outcome preset with trainer-only wins, a reward per
+overworld antidote cure and a loss for a wipe outside battle, at ``--gamma``.
+
+Each run gets its own queue directory (``queue-<run>/queue.json``) so runs proceed in
+parallel under one controller each: train, then route evaluation (``--episodes``
+original starts, seeds 6000+) and the held-out cure evaluation. A separate
+``queue-parents`` evaluates the parents the same way.
+"""
+
+import argparse
+import json
+from pathlib import Path
+
+
+def queue(jobs, source, root, stop_at, contract):
+    return {
+        "cwd": str(source),
+        "required_mount": str(root.parent),
+        "stop_at": stop_at,
+        "max_consecutive_failures": 1,
+        "environment": {
+            "OMP_NUM_THREADS": "1",
+            "MKL_NUM_THREADS": "1",
+            "OPENBLAS_NUM_THREADS": "1",
+            "CUDA_VISIBLE_DEVICES": "0",
+            "MPLCONFIGDIR": "/tmp/67920-matplotlib",
+            "PYTHONUNBUFFERED": "1",
+        },
+        "jobs": jobs,
+        "contract": contract,
+    }
+
+
+def evaluations(args, name, run, needs):
+    py, src = args.python, args.source
+    return [
+        {
+            "id": f"route-{name}",
+            "needs": needs,
+            "timeout_seconds": 14400,
+            "command": [
+                py,
+                str(src / "scripts/diagnose_forest.py"),
+                str(run),
+                "--output",
+                str(args.campaign / "route" / name),
+                "--episodes",
+                str(args.episodes),
+                "--seed",
+                "6000",
+                "--videos",
+                "1",
+                "--video-scope",
+                "tail",
+            ],
+        },
+        {
+            "id": f"cures-{name}",
+            "needs": needs,
+            "timeout_seconds": 3600,
+            "command": [
+                py,
+                str(src / "scripts/evaluate_cures.py"),
+                str(run),
+                "--suite",
+                str(args.suite),
+                "--output",
+                str(args.campaign / "cures" / f"{name}.json"),
+                "--rom",
+                str(src / "project_work/PokemonRed.gb"),
+            ],
+        },
+    ]
+
+
+def build(args):
+    if args.campaign.exists():
+        raise SystemExit("Use a new campaign directory")
+    py, src = args.python, args.source
+    rom = str(src / "project_work/PokemonRed.gb")
+    state = str(src / "project_work/has_pokedex_nballs.state")
+    contract = (
+        f"Mixed-start arm. Parents {[str(p) for p in args.parents]}, training seeds "
+        f"{args.train_seeds} each (seed = training seed + parent index), {args.timesteps} "
+        f"actions per run, n_epochs unchanged from the parent. Half the 16 workers play the "
+        f"original route; replay starts: area {args.area_share}, poison {args.poison_share}, "
+        f"multi-Pokemon battle {args.multi_share}, single-Pokemon battle (rest), trainer share "
+        f"0.5 within battle starts. Outcome preset, wild wins pay 0, antidote cure "
+        f"+{args.antidote_cure}, wipe outside battle -{args.overworld_loss}, gamma {args.gamma}, "
+        "lr 1e-4, target KL 0.03, battle cap 4096 (terminal stall penalty), poison cap "
+        f"{args.max_poison_actions}. Banks: {args.bank} (battle/area), {args.multi_bank} "
+        f"(multi), {args.poison_bank} (poison). Evaluation: {args.episodes} original-start "
+        "route episodes (seeds 6000+) and the natural-save cure suite per model, parents "
+        "included. Finite queues, no automatic expansion."
+    )
+    queues = {}
+    parent_jobs = []
+    for index, parent in enumerate(args.parents):
+        pname = f"parent-{parent.name}"
+        parent_jobs += evaluations(args, pname, parent, [])
+        for train_seed in args.train_seeds:
+            seed = train_seed + index
+            name = f"mixed-{parent.name}-t{seed}"
+            run = args.campaign / "runs" / name
+            train = {
+                "id": f"train-{name}",
+                "timeout_seconds": 14 * 3600,
+                "command": [
+                    py,
+                    str(src / "project_work/v2/battle_experiment.py"),
+                    "--parent", str(parent),
+                    "--output", str(run),
+                    "--rom", rom,
+                    "--state", state,
+                    "--bank", str(args.bank),
+                    "--seed", str(seed),
+                    "--timesteps", str(args.timesteps),
+                    "--reward-preset", "outcome",
+                    "--trainer-share", "0.5",
+                    "--area-share", str(args.area_share),
+                    "--multi-bank", str(args.multi_bank),
+                    "--multi-share", str(args.multi_share),
+                    "--poison-bank", str(args.poison_bank),
+                    "--poison-share", str(args.poison_share),
+                    "--max-poison-actions", str(args.max_poison_actions),
+                    "--learning-rate", "1e-4",
+                    "--target-kl", "0.03",
+                    "--gamma", str(args.gamma),
+                    "--wild-win-hp-scale", "0.0",
+                    "--antidote-cure", str(args.antidote_cure),
+                    "--overworld-loss", str(args.overworld_loss),
+                ],
+            }  # fmt: skip
+            queues[name] = [train, *evaluations(args, name, run, [train["id"]])]
+    queues["parents"] = parent_jobs
+    args.campaign.mkdir(parents=True)
+    for name, jobs in queues.items():
+        folder = args.campaign / f"queue-{name}"
+        folder.mkdir()
+        body = queue(jobs, src, args.root, args.stop_at, contract)
+        (folder / "queue.json").write_text(json.dumps(body, indent=2) + "\n")
+    print(json.dumps({"queues": sorted(queues), "jobs": sum(len(j) for j in queues.values())}))
+    return queues
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(description=__doc__)
+    for name in ("root", "source", "campaign", "bank", "multi_bank", "poison_bank", "suite"):
+        p.add_argument(f"--{name.replace('_', '-')}", dest=name, type=Path, required=True)
+    p.add_argument("--parents", type=Path, nargs="+", required=True)
+    p.add_argument("--train-seeds", type=int, nargs="+", default=[100, 200])
+    p.add_argument("--python", required=True)
+    p.add_argument("--timesteps", type=int, default=4194304)
+    p.add_argument("--area-share", type=float, default=0.3)
+    p.add_argument("--multi-share", type=float, default=0.2)
+    p.add_argument("--poison-share", type=float, default=0.2)
+    p.add_argument("--max-poison-actions", type=int, default=512)
+    p.add_argument("--antidote-cure", type=float, default=5.0)
+    p.add_argument("--overworld-loss", type=float, default=10.0)
+    p.add_argument("--gamma", type=float, default=0.9999)
+    p.add_argument("--episodes", type=int, default=20)
+    p.add_argument("--stop-at", default="2026-12-03T12:00:00+00:00")
+    args = p.parse_args(argv)
+    if len(args.train_seeds) < 2 and len(args.parents) < 3:
+        p.error("Seed every comparison: use at least two training seeds or three parents")
+    if args.area_share + args.multi_share + args.poison_share > 1:
+        p.error("Shares must sum to at most 1")
+    build(args)
+
+
+if __name__ == "__main__":
+    main()

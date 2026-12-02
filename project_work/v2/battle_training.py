@@ -100,6 +100,8 @@ class BattleRewardWeights:
     wild_win_hp_scale: float = 1.0  # share of win_hp_scaled a wild win earns
     loss: float = 0.0  # when the party wipes during a battle
     legal_catch: float = 0.0  # per catch the rules allow (an illegal one is a violation)
+    antidote_cure: float = 0.0  # per living Pokemon cured of poison by an antidote outside battle
+    overworld_loss: float = 0.0  # when the party wipes outside battle (e.g. walking poison)
 
     def __post_init__(self):
         if any(v < 0 for v in asdict(self).values()):
@@ -136,6 +138,52 @@ PRESET_PENALTIES = {
     "dense": {"battle_timeout_penalty": 1.0, "death_penalty": 2.0, "violation_penalty": 2.0},
     "outcome": {"battle_timeout_penalty": 10.0, "death_penalty": 0.0, "violation_penalty": 10.0},
 }
+
+
+def antidotes_held(base):
+    """Antidotes in the bag (item 0x0B); the bag list holds (item, count) pairs."""
+    memory = base.pyboy.memory
+    return sum(
+        memory[0xD31F + 2 * i]
+        for i in range(min(memory[0xD31D], 20))
+        if memory[0xD31E + 2 * i] == 0x0B
+    )
+
+
+def poisoned_alive(base):
+    return {m.identity for m in base.read_party_mons() if m.hp > 0 and m.status & 8}
+
+
+class CureWatch:
+    """Overworld antidote cures: an antidote spent while a living poisoned Pokemon is
+    cleared with its HP unchanged, outside battle, within one action."""
+
+    def __init__(self, base):
+        self.base = base
+        self.reset()
+
+    def reset(self):
+        base = self.base
+        self.antidotes = antidotes_held(base)
+        self.party = {m.identity: m for m in base.read_party_mons()}
+
+    def step(self, in_battle):
+        base = self.base
+        antidotes = antidotes_held(base)
+        party = {m.identity: m for m in base.read_party_mons()}
+        cured = 0
+        if not in_battle and antidotes < self.antidotes:
+            cleared = [
+                key
+                for key, mon in party.items()
+                if key in self.party
+                and self.party[key].status & 8
+                and not mon.status & 8
+                and mon.hp == self.party[key].hp > 0
+            ]
+            cured = min(len(cleared), self.antidotes - antidotes)
+        self.antidotes, self.party = antidotes, party
+        return cured
 
 
 class BattleReward(gym.Wrapper):
@@ -191,6 +239,7 @@ class BattleReward(gym.Wrapper):
         self.phi = self.weights.hp_potential * base.read_hp_fraction()
         self.pending_rejected = 0
         self.lost = False
+        self.cures = CureWatch(base)
         self.totals = Counter()
 
     def reset(self, **kwargs):
@@ -256,6 +305,15 @@ class BattleReward(gym.Wrapper):
             terms["loss"] -= w.loss
             self.totals[f"{kind}_losses"] += 1
             self.lost = True
+        elif base.tracker.wiped and not self.lost:
+            terms["overworld_loss"] -= w.overworld_loss
+            self.totals["overworld_losses"] += 1
+            self.lost = True
+
+        cured = self.cures.step(bool(previous or now))
+        if cured:
+            terms["antidote_cure"] += w.antidote_cure * cured
+            self.totals["antidote_cures"] += cured
 
         owned = self._owned()
         if owned > self.owned and WILD in (previous, now):
@@ -354,6 +412,14 @@ class BattleReplay(gym.Wrapper):
     terminates with ``timeout_penalty``, like a loss: bootstrapping it would make a
     stall to the cap worth more than losing. LSTM hidden state resets as at any
     episode. The bank is fixed for the whole run.
+
+    Optional extra pools, each its own bank directory: ``multi_bank`` holds battle
+    snapshots with two or more Pokemon in the party (episodes end like other battle
+    starts); ``poison_bank`` holds overworld snapshots with a living poisoned Pokemon and
+    an antidote in the bag. A poison start ends (truncation) on an overworld antidote
+    cure or after ``max_poison_actions``; battles met on the way are played out.
+    ``poison_share`` and ``multi_share`` are fractions of all replay starts, like
+    ``area_share``; with both at 0 the start sequence is unchanged.
     """
 
     def __init__(
@@ -367,24 +433,48 @@ class BattleReplay(gym.Wrapper):
         config_sha=None,
         area_share=0.0,
         max_area_actions=2048,
+        multi_bank=None,
+        multi_share=0.0,
+        poison_bank=None,
+        poison_share=0.0,
+        max_poison_actions=512,
     ):
         super().__init__(env)
         if (
             not 0 <= trainer_share <= 1
-            or not 0 <= area_share <= 1
-            or min(max_battle_actions, max_area_actions) < 1
+            or min(area_share, multi_share, poison_share) < 0
+            or area_share + multi_share + poison_share > 1
+            or min(max_battle_actions, max_area_actions, max_poison_actions) < 1
             or timeout_penalty < 0
+            or (multi_share > 0 and multi_bank is None)
+            or (poison_share > 0 and poison_bank is None)
         ):
             raise ValueError("Invalid battle replay parameters")
         self.directory = Path(bank)
         self.rows, manifest = load_bank(self.directory)
         if config_sha is not None and manifest["config_sha256"] != config_sha:
             raise ValueError("Battle bank was captured under a different environment config")
+        self.extra = {}
+        for name, path, share, types in (
+            ("multi", multi_bank, multi_share, (WILD, TRAINER)),
+            ("poison", poison_bank, poison_share, (AREA,)),
+        ):
+            if share <= 0:
+                continue
+            rows, extra_manifest = load_bank(path)
+            if config_sha is not None and extra_manifest["config_sha256"] != config_sha:
+                raise ValueError(f"{name} bank was captured under a different environment config")
+            if any(r["battle"] not in types for r in rows):
+                raise ValueError(f"{name} bank holds the wrong start type")
+            self.extra[name] = (Path(path), rows, share)
+        self.max_poison_actions = max_poison_actions
+        self.cures = None
+        self.pool = None
         self.by_type = {
             t: [r for r in self.rows if r["battle"] == t] for t in (AREA, WILD, TRAINER)
         }
         self.trainer_share, self.area_share = trainer_share, area_share
-        battle_starts = area_share < 1
+        battle_starts = area_share + multi_share + poison_share < 1
         if (
             (area_share > 0 and not self.by_type[AREA])
             or (battle_starts and trainer_share > 0 and not self.by_type[TRAINER])
@@ -401,15 +491,33 @@ class BattleReplay(gym.Wrapper):
         self.original_step = 0
         self.stats = Counter()
 
+    def _choose(self):
+        """(pool name, directory, rows) for the next start."""
+        if self.rng.random() < self.area_share:
+            return "area", self.directory, self.by_type[AREA]
+        if self.extra:
+            # Conditional on not being an area start; drawn only when extras exist, so
+            # runs without them keep their original start sequence.
+            u, rest = self.rng.random(), 1.0 - self.area_share
+            for name in ("poison", "multi"):
+                if name not in self.extra:
+                    continue
+                directory, rows, share = self.extra[name]
+                if u < share / rest:
+                    if name == "multi" and len({r["battle"] for r in rows}) == 2:
+                        kind = TRAINER if self.rng.random() < self.trainer_share else WILD
+                        rows = [r for r in rows if r["battle"] == kind]
+                    return name, directory, rows
+                u -= share / rest
+        kind = TRAINER if self.rng.random() < self.trainer_share else WILD
+        return "battle", self.directory, self.by_type[kind]
+
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
-        if self.rng.random() < self.area_share:
-            kind = AREA
-        else:
-            kind = TRAINER if self.rng.random() < self.trainer_share else WILD
-        pool = self.by_type[kind]
+        self.pool, directory, pool = self._choose()
         row = pool[int(self.rng.integers(len(pool)))]
-        blob = (self.directory / row["file"]).read_bytes()
+        kind = row["battle"]
+        blob = (directory / row["file"]).read_bytes()
         if hashlib.sha256(blob).hexdigest() != row["sha256"]:
             raise ValueError("Battle snapshot hash mismatch")
         obs = restore(self.env.unwrapped, blob)
@@ -424,12 +532,18 @@ class BattleReplay(gym.Wrapper):
         base.path_reward_total = 0.0
         self.original_step, base.step_count = base.step_count, 0
         self.active, self.actions, self.battle_actions = row, 0, 0
-        self.stats[f"starts_{'area' if kind == AREA else f'battle{kind}'}"] += 1
+        if self.pool == "poison":
+            self.cures = CureWatch(base)
+            if not poisoned_alive(base) or self.cures.antidotes < 1:
+                raise ValueError("Poison start lacks a living poisoned Pokemon or an antidote")
+        label = "poison" if self.pool == "poison" else "area" if kind == AREA else f"battle{kind}"
+        self.stats[f"starts_{'multi_' if self.pool == 'multi' else ''}{label}"] += 1
         return obs, dict(info, **self._info())
 
     def _info(self):
+        reset = "area" if self.active["battle"] == AREA else "battle"
         return {
-            "training_reset": "area" if self.active["battle"] == AREA else "battle",
+            "training_reset": self.pool if self.pool in ("multi", "poison") else reset,
             "battle_source": self.active,
             "battle_replay_actions": self.actions,
             "restart_original_step": self.original_step,
@@ -444,9 +558,15 @@ class BattleReplay(gym.Wrapper):
         self.battle_actions = self.battle_actions + 1 if in_battle else 0
         if not (terminated or truncated):
             end = None
+            cured = self.cures.step(in_battle) if self.pool == "poison" else 0
             if self.battle_actions >= self.max_battle_actions:
                 reward -= self.timeout_penalty
                 end = "battle_timeout"
+            elif self.pool == "poison":
+                if cured:
+                    end = "antidote_cure"
+                elif not in_battle and self.actions >= self.max_poison_actions:
+                    end = "poison_timeout"
             elif self.active["battle"] != AREA:
                 if not in_battle:
                     end = "battle_over"

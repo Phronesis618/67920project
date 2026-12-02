@@ -588,3 +588,144 @@ def test_wild_win_hp_scale_sets_what_a_wild_win_earns(fake_pyboy, config, share,
         assert trainer[-1] == {"win_hp": pytest.approx(2.5)}  # trainer wins: full 10 x HP
     finally:
         env.close()
+
+
+def poison(p, antidotes=2, hp=12):
+    p.set_mon(hp=hp, level=6)
+    p.memory[0xD16B + 4] = 8  # slot 1 status: poisoned
+    p.memory[0xD31D], p.memory[0xD31E], p.memory[0xD31F] = 1, 0x0B, antidotes
+
+
+def cure(p, antidotes=1):
+    p.memory[0xD16B + 4] = 0
+    p.memory[0xD31F] = antidotes
+
+
+def test_antidote_cure_outside_battle_is_rewarded_and_an_overworld_wipe_is_a_loss(
+    fake_pyboy, config
+):
+    w = weights(antidote_cure=5.0, overworld_loss=10.0)
+    env = BattleReward(RedGymEnv(dict(config, max_steps=8)), w, gamma=1.0)
+    try:
+        env.reset(seed=0)
+        poison(env.unwrapped.pyboy)
+        env.cures.reset()
+        terms = script(env, [lambda p: cure(p)])
+        assert terms == [{"antidote_cure": 5.0}]
+        assert env.totals["antidote_cures"] == 1
+
+        env.reset(seed=0)
+        poison(env.unwrapped.pyboy)
+        env.cures.reset()
+        # An antidote spent with no poison cleared, or a cure that also heals, is no cure.
+        terms = script(
+            env, [lambda p: setattr_mem(p, 0xD31F, 1), lambda p: (cure(p, 1), p.set_mon(hp=15))]
+        )
+        assert terms == [{}, {}]
+
+        env.reset(seed=0)
+        env.unwrapped.pyboy.transitions = {24: lambda p: p.set_mon(hp=0)}
+        _, _, terminated, _, info = env.step(4)
+        assert terminated and info["battle_reward"] == {"overworld_loss": -10.0}
+        assert env.totals["overworld_losses"] == 1
+    finally:
+        env.close()
+
+
+def setattr_mem(p, address, value):
+    p.memory[address] = value
+
+
+def make_poison_bank(env, directory, config, antidotes=2):
+    directory.mkdir()
+    env.reset(seed=0)
+    poison(env.unwrapped.pyboy, antidotes)
+    blob = capture(env.unwrapped, env.step(4)[0])
+    name = "poison.pkl.gz"
+    (directory / name).write_bytes(blob)
+    rows = [{"file": name, "sha256": hashlib.sha256(blob).hexdigest(), "battle": 0, "map": 0}]
+    (directory / "bank.json").write_text(json.dumps(rows))
+    sha = snapshot_config_sha(config, "rom", "state")
+    (directory / "bank_manifest.json").write_text(json.dumps({"config_sha256": sha}))
+    return sha
+
+
+def test_poison_start_ends_on_an_antidote_cure_or_its_action_cap(snapshot_pyboy, config, tmp_path):
+    cfg = dict(config, max_steps=50)
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+        sha = make_poison_bank(source, tmp_path / "poison", cfg)
+        make_poison_bank(source, tmp_path / "empty", cfg, antidotes=0)
+    finally:
+        source.close()
+    replay = BattleReplay(
+        RedGymEnv(cfg),
+        tmp_path / "bank",
+        config_sha=sha,
+        poison_bank=tmp_path / "poison",
+        poison_share=1.0,
+        max_poison_actions=3,
+    )
+    env = BattleReward(replay, weights(antidote_cure=5.0), gamma=1.0)
+    try:
+        assert env.reset()[1]["training_reset"] == "poison"
+        env.unwrapped.pyboy.transitions = {env.unwrapped.pyboy.frames + 24: cure}
+        _, _reward, terminated, truncated, info = env.step(4)
+        assert truncated and not terminated and info["end_reason"] == "antidote_cure"
+        assert info["battle_reward"]["antidote_cure"] == 5.0
+        env.unwrapped.pyboy.transitions = {}  # the restore rewinds the frame counter
+        env.reset()
+        ends = [env.step(4)[3] for _ in range(3)]
+        assert ends == [False, False, True]
+        assert replay.replay_stats()["end_poison_timeout"] == 1
+        assert replay.replay_stats()["starts_poison"] == 2
+    finally:
+        env.close()
+    bad = BattleReplay(
+        RedGymEnv(cfg), tmp_path / "bank", poison_bank=tmp_path / "empty", poison_share=1.0
+    )
+    try:
+        with pytest.raises(ValueError, match="antidote"):
+            bad.reset()
+    finally:
+        bad.close()
+
+
+def test_multi_starts_play_like_battle_starts_and_shares_are_validated(
+    snapshot_pyboy, config, tmp_path
+):
+    cfg = dict(config, max_steps=50)
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+        _, _sha = make_bank(source, tmp_path / "multi", [2], cfg)
+    finally:
+        source.close()
+    env = BattleReplay(
+        RedGymEnv(cfg), tmp_path / "bank", multi_bank=tmp_path / "multi", multi_share=1.0
+    )
+    try:
+        assert env.reset()[1]["training_reset"] == "multi"
+        battle(env.unwrapped.pyboy, 0)
+        _, _, _terminated, truncated, info = env.step(4)
+        assert truncated and info["end_reason"] == "battle_over"
+        assert env.replay_stats()["starts_multi_battle2"] == 1
+    finally:
+        env.close()
+    with pytest.raises(ValueError, match="Invalid"):
+        BattleReplay(
+            RedGymEnv(cfg),
+            tmp_path / "bank",
+            area_share=0.6,
+            multi_bank=tmp_path / "multi",
+            multi_share=0.6,
+        )
+    with pytest.raises(ValueError, match="wrong start type"):
+        BattleReplay(
+            RedGymEnv(cfg),
+            tmp_path / "multi",
+            poison_bank=tmp_path / "multi",
+            poison_share=0.5,
+            trainer_share=1.0,
+        )
