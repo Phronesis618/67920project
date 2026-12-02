@@ -20,23 +20,26 @@ def build(tmp_path, *extra):
     return campaign
 
 
-def test_each_run_gets_its_own_queue_with_seeds_per_parent(tmp_path):
-    campaign = build(tmp_path)
+def test_runs_are_dealt_into_lanes_with_seeds_per_parent(tmp_path):
+    campaign = build(tmp_path, "--train-seeds", "100", "200", "300", "--lanes", "4")
     names = sorted(p.name for p in campaign.iterdir())
-    assert names == [
-        "queue-mixed-memory-s0-t100",
-        "queue-mixed-memory-s0-t200",
-        "queue-mixed-memory-s1-t101",
-        "queue-mixed-memory-s1-t201",
-        "queue-parents",
+    assert names == [f"queue-lane{k}" for k in range(4)] + ["queue-parents"]
+    lanes = [
+        json.loads((campaign / f"queue-lane{k}/queue.json").read_text())["jobs"] for k in range(4)
     ]
-    jobs = json.loads((campaign / "queue-mixed-memory-s1-t201/queue.json").read_text())["jobs"]
+    trains = [[j["id"] for j in jobs if j["id"].startswith("train-")] for jobs in lanes]
+    assert sorted(t for lane in trains for t in lane) == sorted(
+        f"train-mixed-memory-s{p}-t{s + p}" for s in (100, 200, 300) for p in (0, 1)
+    )
+    assert [len(t) for t in trains] == [2, 2, 1, 1]
+    assert trains[0] == ["train-mixed-memory-s0-t100", "train-mixed-memory-s0-t300"]
+    jobs = lanes[1]
     train = jobs[0]["command"]
     value = {train[i]: train[i + 1] for i in range(2, len(train) - 1) if train[i].startswith("--")}
-    assert value["--seed"] == "201" and value["--poison-share"] == "0.2"
+    assert value["--seed"] == "101" and value["--timesteps"] == "1048576"
     assert value["--antidote-cure"] == "5.0" and value["--overworld-loss"] == "10.0"
     assert value["--wild-win-hp-scale"] == "0.0" and value["--gamma"] == "0.9999"
-    assert [j["needs"] for j in jobs[1:]] == [[jobs[0]["id"]]] * 2
+    assert [j["needs"] for j in jobs[1:3]] == [[jobs[0]["id"]]] * 2
     parents = json.loads((campaign / "queue-parents/queue.json").read_text())["jobs"]
     assert {j["id"] for j in parents} == {
         f"{kind}-parent-memory-s{s}" for kind in ("route", "cures") for s in (0, 1)

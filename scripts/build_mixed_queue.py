@@ -7,10 +7,11 @@ snapshots, multi-Pokemon battle snapshots and poisoned-overworld snapshots in th
 given shares. Rewards: the outcome preset with trainer-only wins, a reward per
 overworld antidote cure and a loss for a wipe outside battle, at ``--gamma``.
 
-Each run gets its own queue directory (``queue-<run>/queue.json``) so runs proceed in
-parallel under one controller each: train, then route evaluation (``--episodes``
-original starts, seeds 6000+) and the held-out cure evaluation. A separate
-``queue-parents`` evaluates the parents the same way.
+Runs are dealt round-robin into ``--lanes`` queue directories (``queue-lane<k>/``), one
+controller each, so that many runs train at a time; within a lane each run trains, then
+gets its route evaluation (``--episodes`` original starts, seeds 6000+) and the held-out
+cure evaluation, before the next run starts. A separate ``queue-parents`` evaluates the
+parents the same way.
 """
 
 import argparse
@@ -99,12 +100,12 @@ def build(args):
         "route episodes (seeds 6000+) and the natural-save cure suite per model, parents "
         "included. Finite queues, no automatic expansion."
     )
-    queues = {}
-    parent_jobs = []
+    runs, parent_jobs = [], []
     for index, parent in enumerate(args.parents):
-        pname = f"parent-{parent.name}"
-        parent_jobs += evaluations(args, pname, parent, [])
-        for train_seed in args.train_seeds:
+        parent_jobs += evaluations(args, f"parent-{parent.name}", parent, [])
+    # Seed-major order, so each wave of runs training together covers every parent.
+    for train_seed in args.train_seeds:
+        for index, parent in enumerate(args.parents):
             seed = train_seed + index
             name = f"mixed-{parent.name}-t{seed}"
             run = args.campaign / "runs" / name
@@ -137,7 +138,10 @@ def build(args):
                     "--overworld-loss", str(args.overworld_loss),
                 ],
             }  # fmt: skip
-            queues[name] = [train, *evaluations(args, name, run, [train["id"]])]
+            runs.append([train, *evaluations(args, name, run, [train["id"]])])
+    queues = {f"lane{k}": [] for k in range(min(args.lanes, len(runs)))}
+    for i, jobs in enumerate(runs):
+        queues[f"lane{i % len(queues)}"] += jobs
     queues["parents"] = parent_jobs
     args.campaign.mkdir(parents=True)
     for name, jobs in queues.items():
@@ -156,7 +160,7 @@ def main(argv=None):
     p.add_argument("--parents", type=Path, nargs="+", required=True)
     p.add_argument("--train-seeds", type=int, nargs="+", default=[100, 200])
     p.add_argument("--python", required=True)
-    p.add_argument("--timesteps", type=int, default=4194304)
+    p.add_argument("--timesteps", type=int, default=1048576)
     p.add_argument("--area-share", type=float, default=0.3)
     p.add_argument("--multi-share", type=float, default=0.2)
     p.add_argument("--poison-share", type=float, default=0.2)
@@ -165,6 +169,7 @@ def main(argv=None):
     p.add_argument("--overworld-loss", type=float, default=10.0)
     p.add_argument("--gamma", type=float, default=0.9999)
     p.add_argument("--episodes", type=int, default=20)
+    p.add_argument("--lanes", type=int, default=6, help="Runs training at the same time")
     p.add_argument("--stop-at", default="2026-12-03T12:00:00+00:00")
     args = p.parse_args(argv)
     if len(args.train_seeds) < 2 and len(args.parents) < 3:
