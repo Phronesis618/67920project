@@ -166,7 +166,12 @@ def main(argv=None):
         p.error("This experiment requires pixel parents")
     if sha1(args.rom) != parent["rom_sha1"] or sha1(args.state) != parent["state_sha1"]:
         p.error("Parent assets do not match")
-    config_sha = snapshot_config_sha(parent["config"], parent["rom_sha1"], parent["state_sha1"])
+    # A parent that is itself a battle_experiment run records the snapshot config its
+    # banks were checked against; its own config differs from that only in reward keys
+    # this script sets (navigation_gamma, violation_penalty), which snapshots do not hold.
+    config_sha = parent.get("snapshot_config_sha256") or snapshot_config_sha(
+        parent["config"], parent["rom_sha1"], parent["state_sha1"]
+    )
     bank_rows, bank_manifest = load_bank(args.bank)
     if bank_manifest["config_sha256"] != config_sha:
         p.error("Battle bank was captured under a different environment config")

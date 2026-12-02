@@ -729,3 +729,82 @@ def test_multi_starts_play_like_battle_starts_and_shares_are_validated(
             poison_share=0.5,
             trainer_share=1.0,
         )
+
+
+def make_prefix_bank(env, directory, config, prefix, during, rows_extra=()):
+    """One snapshot in a wild battle with a poisoned lead; ``during`` maps frame offsets
+    after the snapshot to RAM edits that happen while the prefix plays."""
+    from battle_training import wram_sha
+    from failure_restart import restore
+
+    directory.mkdir()
+    env.reset(seed=0)
+    p = env.unwrapped.pyboy
+    poison(p)
+    battle(p, 1)
+    enemy(p, 3, 20)
+    blob = capture(env.unwrapped, env.step(4)[0])
+    start = p.frames
+    restore(env.unwrapped, blob)
+    p.transitions = {start + k: f for k, f in during.items()}
+    for a in prefix:
+        env.step(a)
+    p.transitions = {}
+    (directory / "psn.pkl.gz").write_bytes(blob)
+    row = {"file": "psn.pkl.gz", "sha256": hashlib.sha256(blob).hexdigest(), "battle": 1,
+           "map": 0, "prefix": list(prefix), "prefix_wram_sha256": wram_sha(env.unwrapped),
+           "max_actions": 2, "poisoned": True, "split": "train", "stage": "bag"}  # fmt: skip
+    rows = [dict(row, **extra) for extra in (rows_extra or ({},))]
+    (directory / "bank.json").write_text(json.dumps(rows))
+    sha = snapshot_config_sha(config, "rom", "state")
+    (directory / "bank_manifest.json").write_text(json.dumps({"config_sha256": sha}))
+    return sha, start
+
+
+def test_poison_prefix_is_forced_unpaid_checked_then_the_policy_cures(
+    snapshot_pyboy, config, tmp_path
+):
+    cfg = dict(config, max_steps=50)
+    during = {24: lambda p: enemy(p, 3, 0), 48: lambda p: battle(p, 0)}  # a wild win
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+        sha, start = make_prefix_bank(source, tmp_path / "psn", cfg, [5, 5], during)
+        make_prefix_bank(source, tmp_path / "bad", cfg, [5, 5], during,
+                         [{"prefix_wram_sha256": "0" * 64}])  # fmt: skip
+        make_prefix_bank(source, tmp_path / "eval", cfg, [5, 5], during,
+                         [{"poisoned": False}, {"split": "heldout"}])  # fmt: skip
+    finally:
+        source.close()
+    replay = BattleReplay(
+        RedGymEnv(cfg), tmp_path / "bank", config_sha=sha, poison_bank=tmp_path / "psn",
+        poison_share=1.0, max_poison_actions=50,
+    )  # fmt: skip
+    env = BattleReward(replay, weights(wild_win=3.0, antidote_cure=5.0), gamma=1.0)
+    try:
+        env.reset()
+        p = env.unwrapped.pyboy
+        p.transitions = {start + k: f for k, f in during.items()}
+        p.transitions[start + 72] = cure
+        out = [env.step(6) for _ in range(2)]  # the policy's START is ignored
+        assert [o[4].get("forced_action") for o in out] == [True, True]
+        assert [o[1] for o in out] == [0.0, 0.0]  # the wild win in the prefix pays nothing
+        assert not any(o[3] for o in out) and env.totals["wild_wins"] == 0
+        assert list(env.unwrapped.recent_actions[:2]) == [5, 5]
+        _, reward, _, truncated, info = env.step(4)
+        assert truncated and info["end_reason"] == "antidote_cure" and reward == 5.0
+        assert "forced_action" not in info and info["prefix_actions"] == 2
+        assert replay.replay_stats()["prefix_actions"] == 2
+        # A start that does not reach the recorded state is cut off and counted.
+        replay.extra["poison"] = (tmp_path / "bad", json.loads((tmp_path / "bad/bank.json").read_text()), 1.0)
+        env.reset()
+        p.transitions = {start + k: f for k, f in during.items()}
+        env.step(4)
+        _, _, _, truncated, info = env.step(4)
+        assert truncated and info["end_reason"] == "prefix_mismatch"
+        assert replay.replay_stats()["prefix_failed"] == 1
+    finally:
+        env.close()
+    with pytest.raises(ValueError, match="no poisoned training rows"):
+        BattleReplay(RedGymEnv(cfg), tmp_path / "bank", poison_bank=tmp_path / "eval",
+                     poison_share=1.0)  # fmt: skip

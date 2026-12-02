@@ -205,8 +205,8 @@ def rollout(job):
     return rows, dict(stats)
 
 
-def write_bank(directory, rows, config_sha, extra):
-    unique = list({r["sha256"]: r for r in rows}.values())
+def write_bank(directory, rows, config_sha, extra, key="sha256"):
+    unique = list({r[key]: r for r in rows}.values())
     (directory / "bank.json").write_text(json.dumps(unique, indent=2) + "\n")
     manifest = dict(
         config_sha256=config_sha,

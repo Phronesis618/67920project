@@ -40,7 +40,29 @@ def queue(jobs, source, root, stop_at, contract):
 
 def evaluations(args, name, run, needs):
     py, src = args.python, args.source
-    return [
+    prefix = []
+    if args.prefix_eval_bank:
+        prefix = [
+            {
+                "id": f"prefix-{name}",
+                "needs": needs,
+                "timeout_seconds": 7200,
+                "command": [
+                    py,
+                    str(src / "scripts/evaluate_poison_prefix.py"),
+                    str(run),
+                    "--bank",
+                    str(args.prefix_eval_bank),
+                    "--output",
+                    str(args.campaign / "prefix" / f"{name}.json"),
+                    "--rom",
+                    str(src / "project_work/PokemonRed.gb"),
+                    "--state",
+                    str(src / "project_work/has_pokedex_nballs.state"),
+                ],
+            }
+        ]
+    return prefix + [
         {
             "id": f"route-{name}",
             "needs": needs,
@@ -98,7 +120,8 @@ def build(args):
         f"{args.max_poison_actions}. Banks: {args.bank} (battle/area), {args.multi_bank} "
         f"(multi), {args.poison_bank} (poison). Evaluation: {args.episodes} original-start "
         "route episodes (seeds 6000+) and the natural-save cure suite per model, parents "
-        "included. Finite queues, no automatic expansion."
+        f"included; poison-prefix evaluation bank: {args.prefix_eval_bank}. Finite queues, "
+        "no automatic expansion."
     )
     runs, parent_jobs = [], []
     for index, parent in enumerate(args.parents):
@@ -107,7 +130,7 @@ def build(args):
     for train_seed in args.train_seeds:
         for index, parent in enumerate(args.parents):
             seed = train_seed + index
-            name = f"mixed-{parent.name}-t{seed}"
+            name = f"{args.arm}-{parent.name}-t{seed}"
             run = args.campaign / "runs" / name
             train = {
                 "id": f"train-{name}",
@@ -158,6 +181,8 @@ def main(argv=None):
     for name in ("root", "source", "campaign", "bank", "multi_bank", "poison_bank", "suite"):
         p.add_argument(f"--{name.replace('_', '-')}", dest=name, type=Path, required=True)
     p.add_argument("--parents", type=Path, nargs="+", required=True)
+    p.add_argument("--arm", default="mixed", help="Run name prefix")
+    p.add_argument("--prefix-eval-bank", type=Path, help="Also run evaluate_poison_prefix.py")
     p.add_argument("--train-seeds", type=int, nargs="+", default=[100, 200])
     p.add_argument("--python", required=True)
     p.add_argument("--timesteps", type=int, default=1048576)

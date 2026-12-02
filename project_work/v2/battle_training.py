@@ -150,6 +150,11 @@ def antidotes_held(base):
     )
 
 
+def wram_sha(base):
+    """Hash of work RAM (0xC000-0xDFFF): checks that a replayed prefix reached its state."""
+    return hashlib.sha256(bytes(base.pyboy.memory[0xC000:0xE000])).hexdigest()
+
+
 def poisoned_alive(base):
     return {m.identity for m in base.read_party_mons() if m.hp > 0 and m.status & 8}
 
@@ -266,6 +271,15 @@ class BattleReward(gym.Wrapper):
 
     def step(self, action):
         obs, reward, terminated, truncated, info = self.env.step(action)
+        if info.get("forced_action"):
+            # A replayed prefix: track state, pay and count nothing.
+            totals, added = self.totals.copy(), self.lifetime["reward_added"]
+            obs, _, terminated, truncated, info = self._score(obs, reward, terminated, truncated, info)
+            self.totals, self.lifetime["reward_added"] = totals, added
+            return obs, 0.0, terminated, truncated, self._info(info, {})
+        return self._score(obs, reward, terminated, truncated, info)
+
+    def _score(self, obs, reward, terminated, truncated, info):
         base, w = self.env.unwrapped, self.weights
         terms = Counter()
         previous, now = self.battle, self._battle_type()
@@ -418,6 +432,13 @@ class BattleReplay(gym.Wrapper):
     starts); ``poison_bank`` holds overworld snapshots with a living poisoned Pokemon and
     an antidote in the bag. A poison start ends (truncation) on an overworld antidote
     cure or after ``max_poison_actions``; battles met on the way are played out.
+    Poison rows with a ``prefix`` (capture_poison_prefixes.py) start in the battle where
+    the poisoning happened: the recorded prefix actions are forced in place of the
+    policy's (``forced_action`` in info; BattleReward pays nothing for them) so the LSTM
+    sees the poisoning and the menus opening; the WRAM hash at the prefix end must match
+    the recorded one, and the row's ``max_actions`` caps the actions after it. Only
+    poisoned ``train``-split rows are used; healthy controls and held-out rows are for
+    evaluation.
     ``poison_share`` and ``multi_share`` are fractions of all replay starts, like
     ``area_share``; with both at 0 the start sequence is unchanged.
     """
@@ -462,12 +483,18 @@ class BattleReplay(gym.Wrapper):
             if share <= 0:
                 continue
             rows, extra_manifest = load_bank(path)
+            if name == "poison":
+                rows = [r for r in rows if r.get("poisoned", True) and r.get("split") != "heldout"]
+                if not rows:
+                    raise ValueError("poison bank has no poisoned training rows")
             if config_sha is not None and extra_manifest["config_sha256"] != config_sha:
                 raise ValueError(f"{name} bank was captured under a different environment config")
-            if any(r["battle"] not in types for r in rows):
+            if any(r["battle"] not in (types if "prefix" not in r else (WILD, TRAINER))
+                   for r in rows):
                 raise ValueError(f"{name} bank holds the wrong start type")
             self.extra[name] = (Path(path), rows, share)
         self.max_poison_actions = max_poison_actions
+        self.prefix, self.prefix_at = (), 0
         self.cures = None
         self.pool = None
         self.by_type = {
@@ -532,13 +559,42 @@ class BattleReplay(gym.Wrapper):
         base.path_reward_total = 0.0
         self.original_step, base.step_count = base.step_count, 0
         self.active, self.actions, self.battle_actions = row, 0, 0
-        if self.pool == "poison":
-            self.cures = CureWatch(base)
-            if not poisoned_alive(base) or self.cures.antidotes < 1:
-                raise ValueError("Poison start lacks a living poisoned Pokemon or an antidote")
+        self.prefix, self.prefix_at = tuple(row.get("prefix", ())), 0
+        self.cap = row.get("max_actions", self.max_poison_actions)
+        if self.pool == "poison" and not self.prefix:
+            self._poison_start()
         label = "poison" if self.pool == "poison" else "area" if kind == AREA else f"battle{kind}"
         self.stats[f"starts_{'multi_' if self.pool == 'multi' else ''}{label}"] += 1
         return obs, dict(info, **self._info())
+
+    def _poison_start(self):
+        self.cures = CureWatch(self.env.unwrapped)
+        if not poisoned_alive(self.env.unwrapped) or self.cures.antidotes < 1:
+            raise ValueError("Poison start lacks a living poisoned Pokemon or an antidote")
+
+    def _forced(self, action):
+        """Play one prefix action in place of the policy's."""
+        action = self.prefix[self.prefix_at]
+        self.prefix_at += 1
+        obs, reward, terminated, truncated, info = self.env.step(action)
+        self.stats["prefix_actions"] += 1
+        info = dict(info, forced_action=True)
+        end = None
+        if terminated or truncated:
+            end = info.get("end_reason")
+        elif self.prefix_at == len(self.prefix):
+            if wram_sha(self.env.unwrapped) != self.active.get("prefix_wram_sha256"):
+                end = "prefix_mismatch"
+            else:
+                self._poison_start()
+        if end is not None:
+            # Never expected: the prefix was verified at capture. Stop without bootstrap
+            # noise by truncating; the counter makes any occurrence visible.
+            truncated = True
+            info = dict(info, end_reason=end)
+            self.stats[f"end_{end}"] += 1
+            self.stats["prefix_failed"] += 1
+        return obs, reward, terminated, truncated, dict(info, **self._info())
 
     def _info(self):
         reset = "area" if self.active["battle"] == AREA else "battle"
@@ -546,10 +602,13 @@ class BattleReplay(gym.Wrapper):
             "training_reset": self.pool if self.pool in ("multi", "poison") else reset,
             "battle_source": self.active,
             "battle_replay_actions": self.actions,
+            "prefix_actions": self.prefix_at,
             "restart_original_step": self.original_step,
         }
 
     def step(self, action):
+        if self.prefix_at < len(self.prefix):
+            return self._forced(action)
         obs, reward, terminated, truncated, info = self.env.step(action)
         base = self.env.unwrapped
         self.actions += 1
@@ -565,7 +624,7 @@ class BattleReplay(gym.Wrapper):
             elif self.pool == "poison":
                 if cured:
                     end = "antidote_cure"
-                elif not in_battle and self.actions >= self.max_poison_actions:
+                elif not in_battle and self.actions >= self.cap:
                     end = "poison_timeout"
             elif self.active["battle"] != AREA:
                 if not in_battle:
