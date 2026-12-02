@@ -1,4 +1,7 @@
-"""Does a model's LSTM memory hold the lead Pokemon's level? A linear probe.
+"""Does a model's LSTM memory hold the lead's level, poison, or the antidote count?
+
+A linear probe; ``fit --target`` picks the fact (``level`` by default, ``poisoned`` or
+``antidotes``). The description below uses the level; the other targets work the same way.
 
 Every model sees the same observation stream: recorded route evaluations (diagnose_forest
 directories) are replayed action by action, in order in one environment (see
@@ -35,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "project_work/v2"))
 from lstm_memory import policy_features
 from memory_addresses import BATTLE_TYPE_ADDRESS
+from poison_curriculum import antidote_count
 
 BUTTONS = ("down", "left", "right", "up", "A", "B", "start")
 PORTABLE = {"_last_lstm_states": None, "clip_range": 0.2, "lr_schedule": None}
@@ -50,7 +54,8 @@ def replay(job):
     torch.manual_seed(0)
     model = RecurrentPPO.load(model_path, device="cpu", custom_objects=PORTABLE)
     summary = json.loads((Path(directory) / "summary.json").read_text())
-    rows = {k: [] for k in ("memory", "input", "level", "battle", "map", "step", "episode")}
+    keys = ("memory", "input", "level", "poisoned", "antidotes", "battle", "map", "step")
+    rows = {k: [] for k in (*keys, "episode")}
     with tempfile.TemporaryDirectory() as scratch:
         config = dict(summary["config"], session_path=scratch, save_video=False)
         config.update(save_final_state=False)
@@ -71,6 +76,8 @@ def replay(job):
                         rows["memory"].append(np.concatenate([s.ravel() for s in lstm]))
                         rows["input"].append(policy_features(model.policy, [obs])[0])
                         rows["level"].append(mons[0].level if mons else 0)
+                        rows["poisoned"].append(int(any(m.status & 8 for m in mons)))
+                        rows["antidotes"].append(antidote_count(env.pyboy.memory))
                         rows["battle"].append(env.read_m(BATTLE_TYPE_ADDRESS))
                         rows["map"].append(env.get_game_coords()[2])
                         rows["step"].append(t)
@@ -154,9 +161,24 @@ def ridge(train_x, train_y, test_x, alphas, groups):
     return tx @ solve(x, train_y, best) + y_mean, best
 
 
-def score(pred, y):
+def auc(pred, y):
+    """Chance that a random positive scores above a random negative (ties count half)."""
+    pos, neg = pred[y > 0], pred[y == 0]
+    if not len(pos) or not len(neg):
+        return None
+    values = np.concatenate([pos, neg])
+    _, inverse, counts = np.unique(values, return_inverse=True, return_counts=True)
+    ranks = (np.cumsum(counts) - (counts - 1) / 2)[inverse]  # average rank within ties
+    return round(
+        float((ranks[: len(pos)].sum() - len(pos) * (len(pos) + 1) / 2) / (len(pos) * len(neg))), 3
+    )
+
+
+def score(pred, y, binary=False):
     if len(y) == 0:
         return None
+    if binary:
+        return {"n": len(y), "positives": int((y > 0).sum()), "auc": auc(pred, y)}
     var = ((y - y.mean()) ** 2).sum()
     return {
         "n": len(y),
@@ -185,7 +207,11 @@ def fit(args):
         place = np.concatenate(
             [(d["map"][:, None] == maps).astype(float), d["step"][:, None] / 16384.0], axis=1
         )
-        y = d["level"].astype(float)
+        if args.target not in d:
+            report[name] = f"no {args.target} column (collected before it was added)"
+            continue
+        y = d[args.target].astype(float)
+        binary = args.target == "poisoned"
         battle = d["battle"] > 0
         report[name] = {}
         for probe, x in (
@@ -197,21 +223,24 @@ def fit(args):
             yt, bt = y[test], battle[test]
             report[name][probe] = {
                 "alpha": alpha,
-                "all": score(pred, yt),
-                "overworld": score(pred[~bt], yt[~bt]),
-                "battle": score(pred[bt], yt[bt]),
+                "all": score(pred, yt, binary),
+                "overworld": score(pred[~bt], yt[~bt], binary),
+                "battle": score(pred[bt], yt[bt], binary),
             }
-    (args.output / "report.json").write_text(json.dumps(report, indent=2))
-    print(f"{'model':45s} {'probe':7s} {'overworld R2/MAE':>18s} {'battle R2/MAE':>16s}")
+    out = "report.json" if args.target == "level" else f"report-{args.target}.json"
+    (args.output / out).write_text(json.dumps(report, indent=2))
+    metric = "AUC/positives" if binary else "R2/MAE"
+    print(f"{'model':45s} {'probe':7s} {'overworld ' + metric:>18s} {'battle ' + metric:>16s}")
     for name, probes in report.items():
         if isinstance(probes, str):
             print(name, probes)
             continue
         for probe, r in probes.items():
             ow, bt = r["overworld"] or {}, r["battle"] or {}
+            a, b = ("auc", "positives") if binary else ("r2", "mae_levels")
             print(
-                f"{name:45s} {probe:7s} {ow.get('r2')!s:>8} {ow.get('mae_levels')!s:>8}"
-                f" {bt.get('r2')!s:>8} {bt.get('mae_levels')!s:>7}"
+                f"{name:45s} {probe:7s} {ow.get(a)!s:>8} {ow.get(b)!s:>8}"
+                f" {bt.get(a)!s:>8} {bt.get(b)!s:>7}"
             )
 
 
@@ -229,6 +258,7 @@ def main(argv=None):
     c.add_argument("--state", type=Path, help="Default: the trace's config")
     f = sub.add_parser("fit")
     f.add_argument("--output", type=Path, required=True)
+    f.add_argument("--target", choices=("level", "poisoned", "antidotes"), default="level")
     args = p.parse_args(argv)
     collect(args) if args.command == "collect" else fit(args)
 
