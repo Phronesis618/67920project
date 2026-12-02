@@ -1,0 +1,636 @@
+{
+  "cwd": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201",
+  "required_mount": "/lambda/nfs/jeff-67920-rl-checkpoints",
+  "stop_at": "2026-12-02T11:29:54.682276+00:00",
+  "max_consecutive_failures": 1,
+  "environment": {
+    "OMP_NUM_THREADS": "1",
+    "MKL_NUM_THREADS": "1",
+    "OPENBLAS_NUM_THREADS": "1",
+    "CUDA_VISIBLE_DEVICES": "0",
+    "PYTHONUNBUFFERED": "1",
+    "MPLCONFIGDIR": "/tmp/67920-targeted-matplotlib"
+  },
+  "jobs": [
+    {
+      "id": "train-runpenalty-s0",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s0",
+        "--seed",
+        "0",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--trainer-run-rejected",
+        "0.05"
+      ]
+    },
+    {
+      "id": "development-runpenalty-s0",
+      "needs": [
+        "train-runpenalty-s0"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s0",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-runpenalty-s0",
+      "needs": [
+        "train-runpenalty-s0"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s0",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "train-loss2-s0",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s0",
+        "--seed",
+        "0",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--loss",
+        "2.0"
+      ]
+    },
+    {
+      "id": "development-loss2-s0",
+      "needs": [
+        "train-loss2-s0"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s0",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-loss2-s0",
+      "needs": [
+        "train-loss2-s0"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s0",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-control-s0",
+      "needs": [],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/runs/twgamma-s0",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s0",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "report-through-s0",
+      "timeout_seconds": 600,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/targeted_battle_campaign.py",
+        "report",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201"
+      ]
+    },
+    {
+      "id": "train-runpenalty-s1",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s1",
+        "--seed",
+        "1",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--trainer-run-rejected",
+        "0.05"
+      ]
+    },
+    {
+      "id": "development-runpenalty-s1",
+      "needs": [
+        "train-runpenalty-s1"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s1",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-runpenalty-s1",
+      "needs": [
+        "train-runpenalty-s1"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s1",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "train-loss2-s1",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s1",
+        "--seed",
+        "1",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--loss",
+        "2.0"
+      ]
+    },
+    {
+      "id": "development-loss2-s1",
+      "needs": [
+        "train-loss2-s1"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s1",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-loss2-s1",
+      "needs": [
+        "train-loss2-s1"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s1",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-control-s1",
+      "needs": [],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/runs/twgamma-s1",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s1",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "report-through-s1",
+      "timeout_seconds": 600,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/targeted_battle_campaign.py",
+        "report",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201"
+      ]
+    },
+    {
+      "id": "train-runpenalty-s2",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s2",
+        "--seed",
+        "2",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--trainer-run-rejected",
+        "0.05"
+      ]
+    },
+    {
+      "id": "development-runpenalty-s2",
+      "needs": [
+        "train-runpenalty-s2"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s2",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-runpenalty-s2",
+      "needs": [
+        "train-runpenalty-s2"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/runpenalty-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s2",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "train-loss2-s2",
+      "timeout_seconds": 10800,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/v2/battle_experiment.py",
+        "--parent",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-memory-20261128/parents/memory-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s2",
+        "--seed",
+        "2",
+        "--rom",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/PokemonRed.gb",
+        "--state",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/project_work/has_pokedex_nballs.state",
+        "--bank",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-captures-20261129/bank",
+        "--timesteps",
+        "1048576",
+        "--reward-preset",
+        "outcome",
+        "--trainer-share",
+        "0.5",
+        "--area-share",
+        "0.5",
+        "--learning-rate",
+        "1e-4",
+        "--target-kl",
+        "0.03",
+        "--gamma",
+        "0.9999",
+        "--wild-win-hp-scale",
+        "0.0",
+        "--max-battle-actions",
+        "4096",
+        "--loss",
+        "2.0"
+      ]
+    },
+    {
+      "id": "development-loss2-s2",
+      "needs": [
+        "train-loss2-s2"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s2",
+        "--episodes",
+        "10",
+        "--seed",
+        "6000",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-loss2-s2",
+      "needs": [
+        "train-loss2-s2"
+      ],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/runs/loss2-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s2",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "heldout-control-s2",
+      "needs": [],
+      "timeout_seconds": 7200,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/diagnose_forest.py",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/runs/twgamma-s2",
+        "--output",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s2",
+        "--episodes",
+        "10",
+        "--seed",
+        "6200",
+        "--videos",
+        "1",
+        "--video-scope",
+        "tail",
+        "--context-diagnostic"
+      ]
+    },
+    {
+      "id": "report-through-s2",
+      "timeout_seconds": 600,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/targeted_battle_campaign.py",
+        "report",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201"
+      ]
+    },
+    {
+      "id": "final-report",
+      "timeout_seconds": 600,
+      "command": [
+        "/home/ubuntu/67920-venv/bin/python",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/source-targeted-battle-20261201/scripts/targeted_battle_campaign.py",
+        "report",
+        "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201",
+        "--require-complete"
+      ]
+    }
+  ]
+}

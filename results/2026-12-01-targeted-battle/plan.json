@@ -1,0 +1,121 @@
+{
+  "created_utc": "2026-12-01T23:29:54.662444+00:00",
+  "hypotheses": {
+    "runpenalty": "Does charging 0.05 only for verified rejected trainer RUNs improve trainer decisions?",
+    "loss2": "Does reducing battle-wipe loss from 10 to 2 reduce battle avoidance? Stall/illegal-catch penalties remain 10."
+  },
+  "control": "Kevin's completed twgamma: same memory parents, bank, seeds, 1048576 steps, gamma 0.9999, no wild-win bonus, no auxiliary loss.",
+  "evaluation": "Original-start episodes; 6000-6009 development, 6200-6209 held out from experiment selection. Controls reuse completed development traces. New evaluations enable frame-level antidote-cure tracking. Missing cure tracking is unknown, never zero.",
+  "success_criteria": "Compare forest/Pewter/Brock progress, verified trainer wins and entries, rejected RUNs per trainer entry, battle/walking-poison faints, cure opportunities and cures, wipes, illegal catches. Reduced RUN counts alone do not count as improvement if the agent avoids battles. Increased wipes are a cost of loss2, not success.",
+  "limits": "Six fixed training runs (6291456 actions total), 150 new route evaluations, no automatic expansion. This tests battle rewards and measures poison behavior; it is not poison-specific training.",
+  "evaluations": [
+    {
+      "arm": "control",
+      "seed": 0,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/route/twgamma-s0"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 0,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s0"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 0,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s0"
+    },
+    {
+      "arm": "loss2",
+      "seed": 0,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s0"
+    },
+    {
+      "arm": "loss2",
+      "seed": 0,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s0"
+    },
+    {
+      "arm": "control",
+      "seed": 0,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s0"
+    },
+    {
+      "arm": "control",
+      "seed": 1,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/route/twgamma-s1"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 1,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s1"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 1,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s1"
+    },
+    {
+      "arm": "loss2",
+      "seed": 1,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s1"
+    },
+    {
+      "arm": "loss2",
+      "seed": 1,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s1"
+    },
+    {
+      "arm": "control",
+      "seed": 1,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s1"
+    },
+    {
+      "arm": "control",
+      "seed": 2,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-battle-twgamma-20261201/route/twgamma-s2"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 2,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/runpenalty-s2"
+    },
+    {
+      "arm": "runpenalty",
+      "seed": 2,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/runpenalty-s2"
+    },
+    {
+      "arm": "loss2",
+      "seed": 2,
+      "split": "development",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/development/loss2-s2"
+    },
+    {
+      "arm": "loss2",
+      "seed": 2,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/loss2-s2"
+    },
+    {
+      "arm": "control",
+      "seed": 2,
+      "split": "heldout",
+      "folder": "/lambda/nfs/jeff-67920-rl-checkpoints/67920project/runs/campaign-targeted-battle-20261201/heldout/control-s2"
+    }
+  ]
+}
