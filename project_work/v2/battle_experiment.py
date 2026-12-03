@@ -134,6 +134,8 @@ def parser():
     p.add_argument("--poison-bank", type=Path, help="Poisoned overworld snapshots")
     p.add_argument("--poison-share", type=float, default=0.0, help="Replay starts from it")
     p.add_argument("--max-poison-actions", type=int, default=512)
+    p.add_argument("--start-potions", type=int, default=0,
+                   help="Potions added to the bag at each reset (prefix starts excepted)")  # fmt: skip
     p.add_argument("--cure-workers", type=int, default=0,
                    help="The last N replay workers start only at poisoned menu starts")  # fmt: skip
     p.add_argument("--cure-bank", type=Path, help="Poison-prefix bank for cure workers")
@@ -265,6 +267,10 @@ def main(argv=None):
         # Potential-based path shaping keeps the optimal policy only at PPO's gamma, so
         # both change together. The bank check above uses the parent's config.
         config["navigation_gamma"] = args.gamma = args.discount
+    if args.start_potions:
+        # Every reset (route workers, battle/area replay starts, evaluations that read this
+        # manifest's config) holds this many Potions unless one is already in the bag.
+        config["start_items"] = [[0x14, args.start_potions]]
     args.output.mkdir(parents=True, exist_ok=True)
     route_workers = args.num_envs - replay_workers
     factories = [

@@ -566,6 +566,10 @@ class BattleReplay(gym.Wrapper):
         if (restored if restored in (WILD, TRAINER) else AREA) != row["battle"]:
             raise ValueError("Restored snapshot is not in the recorded context")
         prefix = tuple(row.get("prefix", ()))
+        if not prefix and hasattr(self.env.unwrapped, "apply_start_items"):
+            # Snapshots predate start items; prefix rows keep their recorded bag, since the
+            # replayed actions and the WRAM check depend on it.
+            self.env.unwrapped.apply_start_items()
         if self.prefix_tail is not None and len(prefix) > self.prefix_tail:
             # Unseen head: emulated here, so it costs no samples; bookkeeping restarts below.
             for a in prefix[: -self.prefix_tail]:

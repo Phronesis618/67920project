@@ -847,3 +847,45 @@ def test_cure_worker_hides_the_prefix_head_forces_the_tail_and_caps_the_rest(
     with pytest.raises(ValueError, match="no poisoned training rows"):
         BattleReplay(RedGymEnv(cfg), tmp_path / "bank", poison_bank=tmp_path / "psn",
                      poison_share=1.0, poison_stages=("start",))  # fmt: skip
+
+
+def test_start_items_reach_route_and_snapshot_starts_but_not_prefix_starts(
+    snapshot_pyboy, config, tmp_path
+):
+    cfg = dict(config, max_steps=50)
+    potion = dict(cfg, start_items=[[0x14, 1]])
+    source = RedGymEnv(cfg)
+    try:
+        make_bank(source, tmp_path / "bank", [1, 2], cfg)
+        sha, _ = make_prefix_bank(source, tmp_path / "psn", cfg, [5], {})
+    finally:
+        source.close()
+
+    def bag(env):
+        m = env.unwrapped.pyboy.memory
+        return [(m[0xD31E + 2 * i], m[0xD31F + 2 * i]) for i in range(m[0xD31D])], m[0xD31E + 2 * m[0xD31D]]
+
+    env = RedGymEnv(potion)
+    try:
+        env.reset(seed=0)
+        assert bag(env) == ([(0x14, 1)], 0xFF)
+        env.pyboy.memory[0xD31D], env.pyboy.memory[0xD31E], env.pyboy.memory[0xD31F] = 1, 0x14, 3
+        env.apply_start_items()  # already held: unchanged
+        assert bag(env)[0] == [(0x14, 3)]
+    finally:
+        env.close()
+    replay = BattleReplay(RedGymEnv(potion), tmp_path / "bank", config_sha=sha)
+    try:
+        replay.reset()
+        assert bag(replay)[0] == [(0x14, 1)]
+    finally:
+        replay.close()
+    replay = BattleReplay(RedGymEnv(potion), tmp_path / "bank", config_sha=sha,
+                          poison_bank=tmp_path / "psn", poison_share=1.0)  # fmt: skip
+    try:
+        replay.reset()
+        assert bag(replay)[0] == [(0x0B, 2)]  # the recorded bag: antidotes only
+        _, _, _, truncated, info = replay.step(4)
+        assert not truncated  # the prefix still reaches its recorded WRAM
+    finally:
+        replay.close()

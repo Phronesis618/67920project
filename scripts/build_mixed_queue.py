@@ -124,8 +124,11 @@ def build(args):
         "no automatic expansion."
     )
     cure = []
+    if args.start_potions:
+        cure += ["--start-potions", str(args.start_potions)]
+        contract += f" Start items: {args.start_potions} Potion(s) at every non-prefix start."
     if args.cure_workers:
-        cure = ["--replay-workers", str(args.replay_workers),
+        cure += ["--replay-workers", str(args.replay_workers),
                 "--cure-workers", str(args.cure_workers),
                 "--cure-bank", str(args.cure_bank or args.poison_bank),
                 "--cure-prefix-tail", str(args.cure_prefix_tail),
@@ -211,6 +214,7 @@ def main(argv=None):
     p.add_argument("--lanes", type=int, default=6, help="Runs training at the same time")
     p.add_argument("--replay-workers", type=int, default=8, help="Of 16, cure workers included")
     p.add_argument("--cure-workers", type=int, default=0)
+    p.add_argument("--start-potions", type=int, default=0)
     p.add_argument("--cure-bank", type=Path, help="Default: --poison-bank")
     p.add_argument("--cure-prefix-tail", type=int, default=16)
     p.add_argument("--cure-max-actions", type=int, default=32)

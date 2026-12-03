@@ -35,6 +35,9 @@ class RedGymEnv(BaseRedGymEnv):
         self.initial_used_regions = tuple(config.get("initial_used_regions", ()))
         self.region_map = {int(k): int(v) for k, v in config.get("region_map", {}).items()}
         self.start_jitter_frames = config.get("start_jitter_frames", 0)
+        # [[item id, count], ...] put in the bag at every reset unless already held
+        # (e.g. [[0x14, 1]]: assume a Potion was picked up at the start of the game).
+        self.start_items = [(int(i), int(n)) for i, n in config.get("start_items", ())]
         self.death_penalty = float(config.get("death_penalty", 0))
         self.violation_penalty = float(config.get("violation_penalty", 0))
         self.navigation_reward = config.get("navigation_reward", False)
@@ -86,6 +89,7 @@ class RedGymEnv(BaseRedGymEnv):
         self.position = MapPosition()
         # Base reset calls our observation reader; tracker must already exist.
         super().reset(seed=seed, options=options or {})
+        self.apply_start_items()
         self._observe_rules()
         if self.position_mode != "legacy-raw" and self.position.coords is None:
             raise ValueError("Initial save must have a loaded map and valid coordinates")
@@ -111,6 +115,19 @@ class RedGymEnv(BaseRedGymEnv):
             self.navigation_distance if self.navigation_goal == "brock" else None
         )
         return self._get_obs(), {"start_delay_frames": self.start_delay}
+
+    def apply_start_items(self):
+        """Append each configured item the bag does not hold (bag: count, pairs, 0xFF)."""
+        m = self.pyboy.memory
+        count = m[0xD31D]
+        held = {m[0xD31E + 2 * i] for i in range(count)}
+        for item, number in self.start_items:
+            if item in held or count >= 20:
+                continue
+            m[0xD31E + 2 * count], m[0xD31F + 2 * count] = item, number
+            count += 1
+            m[0xD31E + 2 * count] = 0xFF
+        m[0xD31D] = count
 
     def read_navigation(self):
         if not self.navigation_reward:
