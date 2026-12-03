@@ -167,6 +167,11 @@ def main():
         help="Record selected zero-based episodes; preceding episodes still replay",
     )
     parser.add_argument("--video-scope", choices=("forest", "tail"), default="forest")
+    parser.add_argument(
+        "--start-potions",
+        type=int,
+        help="Override the run's start items: this many Potions at reset (0 for none)",
+    )
     args = parser.parse_args()
     if args.episodes < 1 or args.videos < 0:
         parser.error("episodes must be positive and videos nonnegative")
@@ -180,6 +185,8 @@ def main():
     config = dict(manifest["config"])
     config.setdefault("position_mode", "legacy-raw")
     config.update(session_path=str(args.output / "emulator"), save_video=False)
+    if args.start_potions is not None:
+        config["start_items"] = [[0x14, args.start_potions]] if args.start_potions else []
     for key, hash_key in (("gb_path", "rom_sha1"), ("init_state", "state_sha1")):
         config[key] = str(args.assets_root / Path(config[key]).name)
         if hashlib.sha1(Path(config[key]).read_bytes()).hexdigest() != manifest[hash_key]:

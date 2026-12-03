@@ -34,6 +34,7 @@ def main(argv=None):
     p.add_argument("--max-steps", type=int, default=256)
     p.add_argument("--seed", type=int, default=3000)
     p.add_argument("--rom", type=Path, default=ROOT / "project_work/PokemonRed.gb")
+    p.add_argument("--start-potions", type=int, help="Override the run's start items")
     args = p.parse_args(argv)
     if args.output.exists():
         p.error("Output exists; choose a new path")
@@ -69,6 +70,8 @@ def main(argv=None):
             save_video=False,
             save_final_state=False,
         )
+        if args.start_potions is not None:
+            config["start_items"] = [[0x14, args.start_potions]] if args.start_potions else []
         env = PoisonEnv(config)
         records = []
         try:
