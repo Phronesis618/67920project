@@ -441,6 +441,12 @@ class BattleReplay(gym.Wrapper):
     evaluation.
     ``poison_share`` and ``multi_share`` are fractions of all replay starts, like
     ``area_share``; with both at 0 the start sequence is unchanged.
+
+    Cure workers use ``poison_stages`` (keep only rows of those stages, e.g. ``("bag",)``),
+    ``prefix_tail`` (play all but the last ``prefix_tail`` prefix actions inside reset,
+    unseen and unsampled, and force only the rest), ``poison_cap`` (actions allowed after
+    the prefix, overriding each row's ``max_actions``) and ``label`` (``training_reset``
+    reported in place of "poison").
     """
 
     def __init__(
@@ -459,6 +465,10 @@ class BattleReplay(gym.Wrapper):
         poison_bank=None,
         poison_share=0.0,
         max_poison_actions=512,
+        poison_stages=None,
+        prefix_tail=None,
+        poison_cap=None,
+        label=None,
     ):
         super().__init__(env)
         if (
@@ -484,7 +494,8 @@ class BattleReplay(gym.Wrapper):
                 continue
             rows, extra_manifest = load_bank(path)
             if name == "poison":
-                rows = [r for r in rows if r.get("poisoned", True) and r.get("split") != "heldout"]
+                rows = [r for r in rows if r.get("poisoned", True) and r.get("split") != "heldout"
+                        and (poison_stages is None or r.get("stage") in poison_stages)]
                 if not rows:
                     raise ValueError("poison bank has no poisoned training rows")
             if config_sha is not None and extra_manifest["config_sha256"] != config_sha:
@@ -494,6 +505,9 @@ class BattleReplay(gym.Wrapper):
                 raise ValueError(f"{name} bank holds the wrong start type")
             self.extra[name] = (Path(path), rows, share)
         self.max_poison_actions = max_poison_actions
+        if (prefix_tail is not None and prefix_tail < 1) or (poison_cap is not None and poison_cap < 1):
+            raise ValueError("Invalid battle replay parameters")
+        self.prefix_tail, self.poison_cap, self.label = prefix_tail, poison_cap, label
         self.prefix, self.prefix_at = (), 0
         self.cures = None
         self.pool = None
@@ -551,6 +565,15 @@ class BattleReplay(gym.Wrapper):
         restored = self.env.unwrapped.read_m(BATTLE_TYPE_ADDRESS)
         if (restored if restored in (WILD, TRAINER) else AREA) != row["battle"]:
             raise ValueError("Restored snapshot is not in the recorded context")
+        prefix = tuple(row.get("prefix", ()))
+        if self.prefix_tail is not None and len(prefix) > self.prefix_tail:
+            # Unseen head: emulated here, so it costs no samples; bookkeeping restarts below.
+            for a in prefix[: -self.prefix_tail]:
+                obs, _, terminated, truncated, _ = self.env.step(a)
+                if terminated or truncated:
+                    raise ValueError("Prefix head ended the episode")
+            self.stats["prefix_head_actions"] += len(prefix) - self.prefix_tail
+            prefix = prefix[-self.prefix_tail :]
         # Report only this branch; restored reward accounting is retained. The
         # step counter only drives the time limit (no reward reads it); restart it so
         # a late-episode snapshot gets its whole branch, bounded by the caps here.
@@ -559,8 +582,8 @@ class BattleReplay(gym.Wrapper):
         base.path_reward_total = 0.0
         self.original_step, base.step_count = base.step_count, 0
         self.active, self.actions, self.battle_actions = row, 0, 0
-        self.prefix, self.prefix_at = tuple(row.get("prefix", ())), 0
-        self.cap = row.get("max_actions", self.max_poison_actions)
+        self.prefix, self.prefix_at = prefix, 0
+        self.cap = self.poison_cap or row.get("max_actions", self.max_poison_actions)
         if self.pool == "poison" and not self.prefix:
             self._poison_start()
         label = "poison" if self.pool == "poison" else "area" if kind == AREA else f"battle{kind}"
@@ -599,7 +622,8 @@ class BattleReplay(gym.Wrapper):
     def _info(self):
         reset = "area" if self.active["battle"] == AREA else "battle"
         return {
-            "training_reset": self.pool if self.pool in ("multi", "poison") else reset,
+            "training_reset": (self.label or self.pool) if self.pool == "poison"
+            else self.pool if self.pool == "multi" else reset,
             "battle_source": self.active,
             "battle_replay_actions": self.actions,
             "prefix_actions": self.prefix_at,

@@ -123,6 +123,19 @@ def build(args):
         f"included; poison-prefix evaluation bank: {args.prefix_eval_bank}. Finite queues, "
         "no automatic expansion."
     )
+    cure = []
+    if args.cure_workers:
+        cure = ["--replay-workers", str(args.replay_workers),
+                "--cure-workers", str(args.cure_workers),
+                "--cure-bank", str(args.cure_bank or args.poison_bank),
+                "--cure-prefix-tail", str(args.cure_prefix_tail),
+                "--cure-max-actions", str(args.cure_max_actions)]  # fmt: skip
+        contract += (
+            f" Workers: {16 - args.replay_workers} route, "
+            f"{args.replay_workers - args.cure_workers} mixed replay, {args.cure_workers} cure "
+            f"(bag starts only, last {args.cure_prefix_tail} prefix actions shown, "
+            f"{args.cure_max_actions} actions to cure)."
+        )
     runs, parent_jobs = [], []
     for index, parent in enumerate(args.parents):
         parent_jobs += evaluations(args, f"parent-{parent.name}", parent, [])
@@ -159,6 +172,7 @@ def build(args):
                     "--wild-win-hp-scale", "0.0",
                     "--antidote-cure", str(args.antidote_cure),
                     "--overworld-loss", str(args.overworld_loss),
+                    *cure,
                 ],
             }  # fmt: skip
             runs.append([train, *evaluations(args, name, run, [train["id"]])])
@@ -195,6 +209,11 @@ def main(argv=None):
     p.add_argument("--gamma", type=float, default=0.9999)
     p.add_argument("--episodes", type=int, default=20)
     p.add_argument("--lanes", type=int, default=6, help="Runs training at the same time")
+    p.add_argument("--replay-workers", type=int, default=8, help="Of 16, cure workers included")
+    p.add_argument("--cure-workers", type=int, default=0)
+    p.add_argument("--cure-bank", type=Path, help="Default: --poison-bank")
+    p.add_argument("--cure-prefix-tail", type=int, default=16)
+    p.add_argument("--cure-max-actions", type=int, default=32)
     p.add_argument("--stop-at", default="2026-12-03T12:00:00+00:00")
     args = p.parse_args(argv)
     if len(args.train_seeds) < 2 and len(args.parents) < 3:

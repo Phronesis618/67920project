@@ -73,7 +73,24 @@ def attach_memory_head(model, path):
 
 def make_env(config, output, rank, route_workers, args, weights, config_sha):
     env = RedGymEnv(dict(config, session_path=str(output / f"worker-{rank}")))
-    if rank >= route_workers:
+    cure_workers = getattr(args, "cure_workers", 0)
+    if cure_workers and rank >= args.num_envs - cure_workers:
+        # Cure worker: every start is a poisoned bag-menu start from the cure bank.
+        env = BattleReplay(
+            env,
+            args.bank,
+            seed=args.seed * 1000 + rank,
+            max_battle_actions=args.max_battle_actions,
+            timeout_penalty=args.battle_timeout_penalty,
+            config_sha=config_sha,
+            poison_bank=args.cure_bank,
+            poison_share=1.0,
+            poison_stages=tuple(args.cure_stages),
+            prefix_tail=args.cure_prefix_tail,
+            poison_cap=args.cure_max_actions,
+            label="cure",
+        )
+    elif rank >= route_workers:
         env = BattleReplay(
             env,
             args.bank,
@@ -117,6 +134,12 @@ def parser():
     p.add_argument("--poison-bank", type=Path, help="Poisoned overworld snapshots")
     p.add_argument("--poison-share", type=float, default=0.0, help="Replay starts from it")
     p.add_argument("--max-poison-actions", type=int, default=512)
+    p.add_argument("--cure-workers", type=int, default=0,
+                   help="The last N replay workers start only at poisoned menu starts")  # fmt: skip
+    p.add_argument("--cure-bank", type=Path, help="Poison-prefix bank for cure workers")
+    p.add_argument("--cure-stages", nargs="+", default=["bag"])
+    p.add_argument("--cure-prefix-tail", type=int, default=16, help="Forced actions shown")
+    p.add_argument("--cure-max-actions", type=int, default=32, help="After the prefix")
     p.add_argument("--reward-preset", choices=sorted(PRESETS), default="dense")
     p.add_argument("--battle-timeout-penalty", type=float, help="Default: preset's")
     p.add_argument("--death-penalty", type=float, help="Default: preset's")
@@ -159,6 +182,10 @@ def main(argv=None):
     replay_workers = args.num_envs // 2 if args.replay_workers is None else args.replay_workers
     if not 0 <= replay_workers < args.num_envs:
         p.error("Keep at least one original-route worker")
+    if not 0 <= args.cure_workers <= replay_workers:
+        p.error("Cure workers are drawn from the replay workers")
+    if args.cure_workers and args.cure_bank is None:
+        p.error("--cure-workers needs --cure-bank")
     if args.output.exists() and any(args.output.iterdir()):
         p.error("Choose an empty output directory")
     parent = json.loads((args.parent / "manifest.json").read_text())
@@ -176,6 +203,18 @@ def main(argv=None):
     if bank_manifest["config_sha256"] != config_sha:
         p.error("Battle bank was captured under a different environment config")
     extra_banks = {}
+    if args.cure_workers:
+        cure_manifest = load_bank(args.cure_bank)[1]
+        if cure_manifest["config_sha256"] != config_sha:
+            p.error("cure bank was captured under a different environment config")
+        extra_banks["cure"] = {
+            "bank": str(args.cure_bank.resolve()),
+            "workers": args.cure_workers,
+            "stages": args.cure_stages,
+            "prefix_tail": args.cure_prefix_tail,
+            "max_actions": args.cure_max_actions,
+            "manifest": cure_manifest,
+        }
     for name in ("multi", "poison"):
         path, share = getattr(args, f"{name}_bank"), getattr(args, f"{name}_share")
         if share > 0 and path is None:
@@ -341,6 +380,7 @@ def main(argv=None):
             "battle": {
                 "route_workers": route_workers,
                 "replay_workers": replay_workers,
+                "cure_workers": args.cure_workers,
                 "reward_preset": args.reward_preset,
                 "trainer_share": args.trainer_share,
                 "area_share": args.area_share,
@@ -364,7 +404,9 @@ def main(argv=None):
             "starts with 2+ Pokemon in the party; poison starts (living poisoned Pokemon, antidote "
             "in the bag) end on an overworld antidote cure or after max_poison_actions. "
             "antidote_cure and overworld_loss weights (above) reward a cure and charge a wipe "
-            "outside battle for every worker. Replay workers start at fixed battle snapshots and truncate "
+            "outside battle for every worker. Cure workers (the last cure_workers replay workers) "
+            "start only at poisoned menu starts: the prefix head is emulated in reset, its last "
+            "prefix_tail actions are forced (unpaid), then max_actions actions to cure. Replay workers start at fixed battle snapshots and truncate "
             "at battle exit; a battle reaching max_battle_actions terminates (no bootstrap, "
             "like a loss) with the stall penalty. RAM is privileged reward/"
             "reset information only; actor inputs and action set unchanged. Evaluation must "

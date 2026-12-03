@@ -808,3 +808,42 @@ def test_poison_prefix_is_forced_unpaid_checked_then_the_policy_cures(
     with pytest.raises(ValueError, match="no poisoned training rows"):
         BattleReplay(RedGymEnv(cfg), tmp_path / "bank", poison_bank=tmp_path / "eval",
                      poison_share=1.0)  # fmt: skip
+
+
+def test_cure_worker_hides_the_prefix_head_forces_the_tail_and_caps_the_rest(
+    snapshot_pyboy, config, tmp_path
+):
+    cfg = dict(config, max_steps=50)
+    during = {24: lambda p: enemy(p, 3, 0), 48: lambda p: battle(p, 0)}
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+        sha, start = make_prefix_bank(source, tmp_path / "psn", cfg, [5, 5], during)
+    finally:
+        source.close()
+    replay = BattleReplay(
+        RedGymEnv(cfg), tmp_path / "bank", config_sha=sha, poison_bank=tmp_path / "psn",
+        poison_share=1.0, poison_stages=("bag",), prefix_tail=1, poison_cap=2, label="cure",
+    )  # fmt: skip
+    env = BattleReward(replay, weights(antidote_cure=5.0), gamma=1.0)
+    try:
+        # The head plays inside reset, so its edits must be armed before reset.
+        env.unwrapped.pyboy.transitions = {start + k: f for k, f in during.items()}
+        _, info = env.reset()
+        assert info["training_reset"] == "cure" and info["prefix_actions"] == 0
+        assert replay.replay_stats()["prefix_head_actions"] == 1
+        _, reward, _, truncated, info = env.step(6)  # the one forced tail action
+        assert info["forced_action"] and reward == 0.0 and not truncated
+        ends = [env.step(4)[3] for _ in range(2)]
+        assert ends == [False, True] and replay.replay_stats()["end_poison_timeout"] == 1
+        env.unwrapped.pyboy.transitions = {start + k: f for k, f in during.items()}
+        env.unwrapped.pyboy.transitions[start + 72] = cure
+        env.reset()
+        env.step(4)
+        _, reward, _, truncated, info = env.step(4)
+        assert truncated and info["end_reason"] == "antidote_cure" and reward == 5.0
+    finally:
+        env.close()
+    with pytest.raises(ValueError, match="no poisoned training rows"):
+        BattleReplay(RedGymEnv(cfg), tmp_path / "bank", poison_bank=tmp_path / "psn",
+                     poison_share=1.0, poison_stages=("start",))  # fmt: skip
