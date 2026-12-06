@@ -124,6 +124,9 @@ def build(args):
         "no automatic expansion."
     )
     cure = []
+    if args.area_weighting:
+        cure += ["--area-weighting", args.area_weighting]
+        contract += f" Area starts drawn by group ({args.area_weighting}) first."
     if args.start_potions:
         cure += ["--start-potions", str(args.start_potions)]
         contract += f" Start items: {args.start_potions} Potion(s) at every non-prefix start."
@@ -215,6 +218,7 @@ def main(argv=None):
     p.add_argument("--replay-workers", type=int, default=8, help="Of 16, cure workers included")
     p.add_argument("--cure-workers", type=int, default=0)
     p.add_argument("--start-potions", type=int, default=0)
+    p.add_argument("--area-weighting", choices=("depth",))
     p.add_argument("--cure-bank", type=Path, help="Default: --poison-bank")
     p.add_argument("--cure-prefix-tail", type=int, default=16)
     p.add_argument("--cure-max-actions", type=int, default=32)

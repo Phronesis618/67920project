@@ -274,7 +274,9 @@ class BattleReward(gym.Wrapper):
         if info.get("forced_action"):
             # A replayed prefix: track state, pay and count nothing.
             totals, added = self.totals.copy(), self.lifetime["reward_added"]
-            obs, _, terminated, truncated, info = self._score(obs, reward, terminated, truncated, info)
+            obs, _, terminated, truncated, info = self._score(
+                obs, reward, terminated, truncated, info
+            )
             self.totals, self.lifetime["reward_added"] = totals, added
             return obs, 0.0, terminated, truncated, self._info(info, {})
         return self._score(obs, reward, terminated, truncated, info)
@@ -447,6 +449,10 @@ class BattleReplay(gym.Wrapper):
     unseen and unsampled, and force only the rest), ``poison_cap`` (actions allowed after
     the prefix, overriding each row's ``max_actions``) and ``label`` (``training_reset``
     reported in place of "poison").
+
+    ``area_weighting="depth"`` draws an area start's group first (rows grouped by their
+    ``checkpoint``, e.g. forest depth; rows without one form one group), uniformly, then a
+    row within it; ``None`` keeps uniform draws over all area rows.
     """
 
     def __init__(
@@ -469,6 +475,7 @@ class BattleReplay(gym.Wrapper):
         prefix_tail=None,
         poison_cap=None,
         label=None,
+        area_weighting=None,
     ):
         super().__init__(env)
         if (
@@ -494,18 +501,26 @@ class BattleReplay(gym.Wrapper):
                 continue
             rows, extra_manifest = load_bank(path)
             if name == "poison":
-                rows = [r for r in rows if r.get("poisoned", True) and r.get("split") != "heldout"
-                        and (poison_stages is None or r.get("stage") in poison_stages)]
+                rows = [
+                    r
+                    for r in rows
+                    if r.get("poisoned", True)
+                    and r.get("split") != "heldout"
+                    and (poison_stages is None or r.get("stage") in poison_stages)
+                ]
                 if not rows:
                     raise ValueError("poison bank has no poisoned training rows")
             if config_sha is not None and extra_manifest["config_sha256"] != config_sha:
                 raise ValueError(f"{name} bank was captured under a different environment config")
-            if any(r["battle"] not in (types if "prefix" not in r else (WILD, TRAINER))
-                   for r in rows):
+            if any(
+                r["battle"] not in (types if "prefix" not in r else (WILD, TRAINER)) for r in rows
+            ):
                 raise ValueError(f"{name} bank holds the wrong start type")
             self.extra[name] = (Path(path), rows, share)
         self.max_poison_actions = max_poison_actions
-        if (prefix_tail is not None and prefix_tail < 1) or (poison_cap is not None and poison_cap < 1):
+        if (prefix_tail is not None and prefix_tail < 1) or (
+            poison_cap is not None and poison_cap < 1
+        ):
             raise ValueError("Invalid battle replay parameters")
         self.prefix_tail, self.poison_cap, self.label = prefix_tail, poison_cap, label
         self.prefix, self.prefix_at = (), 0
@@ -515,6 +530,16 @@ class BattleReplay(gym.Wrapper):
             t: [r for r in self.rows if r["battle"] == t] for t in (AREA, WILD, TRAINER)
         }
         self.trainer_share, self.area_share = trainer_share, area_share
+        if area_weighting not in (None, "depth"):
+            raise ValueError("area_weighting must be None or 'depth'")
+        # "depth": draw an area start's group (forest-depth rows by their "checkpoint"; all
+        # other area rows together) uniformly, then a row in it uniformly.
+        self.area_groups = None
+        if area_weighting == "depth":
+            groups = {}
+            for r in self.by_type[AREA]:
+                groups.setdefault(r.get("checkpoint", "other"), []).append(r)
+            self.area_groups = [groups[k] for k in sorted(groups, key=str)]
         battle_starts = area_share + multi_share + poison_share < 1
         if (
             (area_share > 0 and not self.by_type[AREA])
@@ -556,6 +581,8 @@ class BattleReplay(gym.Wrapper):
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         self.pool, directory, pool = self._choose()
+        if self.pool == "area" and self.area_groups:
+            pool = self.area_groups[int(self.rng.integers(len(self.area_groups)))]
         row = pool[int(self.rng.integers(len(pool)))]
         kind = row["battle"]
         blob = (directory / row["file"]).read_bytes()
@@ -626,8 +653,11 @@ class BattleReplay(gym.Wrapper):
     def _info(self):
         reset = "area" if self.active["battle"] == AREA else "battle"
         return {
-            "training_reset": (self.label or self.pool) if self.pool == "poison"
-            else self.pool if self.pool == "multi" else reset,
+            "training_reset": (self.label or self.pool)
+            if self.pool == "poison"
+            else self.pool
+            if self.pool == "multi"
+            else reset,
             "battle_source": self.active,
             "battle_replay_actions": self.actions,
             "prefix_actions": self.prefix_at,

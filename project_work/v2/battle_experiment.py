@@ -101,6 +101,7 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
             config_sha=config_sha,
             area_share=args.area_share,
             max_area_actions=args.max_area_actions,
+            area_weighting=getattr(args, "area_weighting", None),
             multi_bank=args.multi_bank,
             multi_share=args.multi_share,
             poison_bank=args.poison_bank,
@@ -129,6 +130,8 @@ def parser():
     p.add_argument("--max-battle-actions", type=int, default=4096)
     p.add_argument("--area-share", type=float, default=0.0, help="Replay starts in fresh areas")
     p.add_argument("--max-area-actions", type=int, default=2048)
+    p.add_argument("--area-weighting", choices=("depth",),
+                   help="depth: draw area starts by checkpoint group first")  # fmt: skip
     p.add_argument("--multi-bank", type=Path, help="Battle snapshots with 2+ Pokemon")
     p.add_argument("--multi-share", type=float, default=0.0, help="Replay starts from it")
     p.add_argument("--poison-bank", type=Path, help="Poisoned overworld snapshots")
@@ -391,6 +394,7 @@ def main(argv=None):
                 "trainer_share": args.trainer_share,
                 "area_share": args.area_share,
                 "max_area_actions": args.max_area_actions,
+                "area_weighting": args.area_weighting,
                 "max_battle_actions": args.max_battle_actions,
                 "battle_timeout_penalty": args.battle_timeout_penalty,
                 "weights": asdict(weights),

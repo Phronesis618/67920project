@@ -796,7 +796,11 @@ def test_poison_prefix_is_forced_unpaid_checked_then_the_policy_cures(
         assert "forced_action" not in info and info["prefix_actions"] == 2
         assert replay.replay_stats()["prefix_actions"] == 2
         # A start that does not reach the recorded state is cut off and counted.
-        replay.extra["poison"] = (tmp_path / "bad", json.loads((tmp_path / "bad/bank.json").read_text()), 1.0)
+        replay.extra["poison"] = (
+            tmp_path / "bad",
+            json.loads((tmp_path / "bad/bank.json").read_text()),
+            1.0,
+        )
         env.reset()
         p.transitions = {start + k: f for k, f in during.items()}
         env.step(4)
@@ -863,7 +867,9 @@ def test_start_items_reach_route_and_snapshot_starts_but_not_prefix_starts(
 
     def bag(env):
         m = env.unwrapped.pyboy.memory
-        return [(m[0xD31E + 2 * i], m[0xD31F + 2 * i]) for i in range(m[0xD31D])], m[0xD31E + 2 * m[0xD31D]]
+        return [(m[0xD31E + 2 * i], m[0xD31F + 2 * i]) for i in range(m[0xD31D])], m[
+            0xD31E + 2 * m[0xD31D]
+        ]
 
     env = RedGymEnv(potion)
     try:
@@ -889,3 +895,30 @@ def test_start_items_reach_route_and_snapshot_starts_but_not_prefix_starts(
         assert not truncated  # the prefix still reaches its recorded WRAM
     finally:
         replay.close()
+
+
+def test_depth_weighting_draws_area_groups_evenly(snapshot_pyboy, config, tmp_path):
+    cfg = dict(config, max_steps=50)
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+    finally:
+        source.close()
+    listing = tmp_path / "bank" / "bank.json"
+    (base,) = json.loads(listing.read_text())
+    # One ungrouped row, nine shallow forest-depth rows, one deep one (same blob).
+    rows = [base] + [dict(base, checkpoint=210) for _ in range(9)] + [dict(base, checkpoint=105)]
+    listing.write_text(json.dumps(rows))
+    shares = {}
+    for weighting in (None, "depth"):
+        env = BattleReplay(
+            RedGymEnv(cfg), tmp_path / "bank", area_share=1.0, area_weighting=weighting
+        )
+        try:
+            draws = [env.reset()[1]["battle_source"].get("checkpoint") for _ in range(120)]
+        finally:
+            env.close()
+        shares[weighting] = draws.count(105) / len(draws)
+    assert shares[None] < 0.2 < shares["depth"]  # 1/11 uniform vs 1/3 by group
+    with pytest.raises(ValueError):
+        BattleReplay(RedGymEnv(cfg), tmp_path / "bank", area_share=1.0, area_weighting="x")
