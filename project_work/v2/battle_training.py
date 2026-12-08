@@ -14,6 +14,7 @@ by ``failure_restart.capture``, never accepted from external input.
 
 import gzip
 import hashlib
+import io
 import json
 import pickle
 from collections import Counter
@@ -619,7 +620,19 @@ class BattleReplay(gym.Wrapper):
             self._poison_start()
         label = "poison" if self.pool == "poison" else "area" if kind == AREA else f"battle{kind}"
         self.stats[f"starts_{'multi_' if self.pool == 'multi' else ''}{label}"] += 1
-        return obs, dict(info, **self._info())
+        extra = {}
+        if row.get("lstm_file"):
+            # The policy's memory at the snapshot (lstm_inject.MemoryRecurrentPPO loads it;
+            # other algorithms ignore it). Not with prefix rows: forced actions come first.
+            if prefix:
+                raise ValueError("A row cannot carry both a prefix and a saved LSTM state")
+            blob = (directory / row["lstm_file"]).read_bytes()
+            if hashlib.sha256(blob).hexdigest() != row["lstm_sha256"]:
+                raise ValueError("Saved LSTM state hash mismatch")
+            with np.load(io.BytesIO(blob)) as z:
+                extra["lstm_state"] = {k: z[k] for k in ("pi_h", "pi_c", "vf_h", "vf_c")}
+            self.stats["starts_with_lstm_state"] += 1
+        return obs, dict(info, **self._info(), **extra)
 
     def _poison_start(self):
         self.cures = CureWatch(self.env.unwrapped)

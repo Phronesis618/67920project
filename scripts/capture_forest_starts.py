@@ -91,11 +91,22 @@ def lineage_sha(summary):
     return manifest.get("snapshot_config_sha256")
 
 
-def plan(traces, dist, config_sha, per_checkpoint, seed, dense_max=None, dense_stride=8):
+def plan(
+    traces,
+    dist,
+    config_sha,
+    per_checkpoint,
+    seed,
+    dense_max=None,
+    dense_stride=8,
+    episode=None,
+    after_step=None,
+):
     """[(trace, {episode: {index: checkpoint}})] balanced per checkpoint.
 
     With ``dense_max``, every ``dense_stride``-th capturable step at depth <= ``dense_max``
-    is taken instead (labelled checkpoint ``dense_max``), up to ``per_checkpoint``."""
+    is taken instead (labelled checkpoint ``dense_max``), up to ``per_checkpoint``.
+    ``episode`` keeps only that episode index; ``after_step`` only steps after that step."""
     checkpoints = (dense_max,) if dense_max is not None else CHECKPOINTS
     rng = np.random.default_rng(seed)
     candidates, skipped = defaultdict(list), Counter()
@@ -109,7 +120,7 @@ def plan(traces, dist, config_sha, per_checkpoint, seed, dense_max=None, dense_s
             skipped["other_config"] += 1
             continue
         for k, record in enumerate(summary["records"]):
-            if not record.get("forest_arrival"):
+            if not record.get("forest_arrival") or (episode is not None and k != episode):
                 continue
             path = trace / f"episode-{k:02d}-actions.jsonl.gz"
             if not path.exists():
@@ -117,6 +128,8 @@ def plan(traces, dist, config_sha, per_checkpoint, seed, dense_max=None, dense_s
             actions = read_actions(path)
             if dense_max is not None:
                 for i in dense(actions, dist, dense_max, dense_stride):
+                    if after_step is not None and actions[i]["step"] <= after_step:
+                        continue
                     candidates[dense_max].append((str(trace), k, i))
                 continue
             for c, i in select(actions, dist).items():
@@ -217,6 +230,9 @@ def main(argv=None):
     p.add_argument("--seed", type=int, default=0)
     p.add_argument("--dense-max-distance", type=int, help="Dense mode: all depths <= this")
     p.add_argument("--dense-stride", type=int, default=8, help="Dense mode: every n-th step")
+    p.add_argument("--episode", type=int, help="Only this episode index of each trace")
+    p.add_argument("--after-step", type=int, help="Only steps after this one")
+    p.add_argument("--group", help="Checkpoint label for the captured rows (default: depth)")
     p.add_argument("--trace-timeout", type=float, default=5400, help="Seconds for all traces")
     p.add_argument("--rom", type=Path, default=ROOT / "project_work/PokemonRed.gb")
     p.add_argument("--state", type=Path, default=ROOT / "project_work/has_pokedex_nballs.state")
@@ -232,6 +248,8 @@ def main(argv=None):
         args.seed,
         args.dense_max_distance,
         args.dense_stride,
+        args.episode,
+        args.after_step,
     )
     print(json.dumps({"plan": counts, "skipped_traces": skipped, "traces": len(jobs)}), flush=True)
     args.output.mkdir(parents=True)
@@ -259,7 +277,13 @@ def main(argv=None):
     for r in rows:
         unique.setdefault(r["sha256"], r)
     stats["duplicates_dropped"] = len(rows) - len(unique)
-    rows = sorted(unique.values(), key=lambda r: (r["checkpoint"], r["file"]))
+    if args.group:
+        rows_ = [
+            dict(r, checkpoint=args.group, original_checkpoint=r["checkpoint"])
+            for r in unique.values()
+        ]
+        unique = {r["sha256"]: r for r in rows_}
+    rows = sorted(unique.values(), key=lambda r: (str(r["checkpoint"]), r["file"]))
     if rows:
         first = json.loads((Path(rows[0]["source_trace"]) / "summary.json").read_text())["config"]
         check_restore(args.output, rows, args.rom, args.state, first)
@@ -279,6 +303,7 @@ def main(argv=None):
         "replay_stats": dict(stats),
         "rows": len(rows),
         "rows_by_checkpoint": dict(Counter(str(r["checkpoint"]) for r in rows)),
+        "filters": {"episode": args.episode, "after_step": args.after_step, "group": args.group},
         "supervision": "none: start states only; no recorded actions are replayed in training",
     }
     (args.output / "bank_manifest.json").write_text(json.dumps(manifest, indent=2) + "\n")

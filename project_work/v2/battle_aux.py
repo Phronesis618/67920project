@@ -8,10 +8,17 @@ than taught as guesses. "More than one Pokemon" stays a target there once it can
 known: after a battle starts in the episode (the battle intro draws the player's party
 as Poke Ball icons) or after the owned count changes (a catch the LSTM watched). The
 lead's level is likewise a target there only after a battle starts (its box shows it).
+
+A replay start that hands over the LSTM state saved with its snapshot (``lstm_state`` in
+the reset info; lstm_inject.MemoryRecurrentPPO loads it) starts with the memory of the
+whole episode before the snapshot, so nothing is masked there. ``progress=True`` appends
+lstm_memory.progress_target (forest trainer flags, explore map around the player); both
+are history, masked at replay starts without a loaded state.
 """
 
 import gymnasium as gym
 import lstm_memory
+import numpy as np
 from memory_addresses import BATTLE_TYPE_ADDRESS, BOX_COUNT_ADDRESS, PARTY_SIZE_ADDRESS
 
 HISTORY = (
@@ -37,10 +44,15 @@ def owned(env):
 class BattleMemoryLabels(gym.Wrapper):
     """context_aux.MemoryLabels with snapshot-start masking (see module docstring)."""
 
+    def __init__(self, env, progress=False):
+        super().__init__(env)
+        self.progress = progress
+
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
         base = self.env.unwrapped
-        self.replay = info.get("training_reset") in ("battle", "area")
+        loaded = info.get("lstm_state") is not None
+        self.replay = info.get("training_reset") in ("battle", "area") and not loaded
         self.last_wild = base.step_count
         self.start_owned = owned(base)
         self.saw_battle = base.read_m(BATTLE_TYPE_ADDRESS) in (1, 2)
@@ -56,6 +68,9 @@ class BattleMemoryLabels(gym.Wrapper):
                 target[N + OWNED_COLUMN] = 0.0
             if not self.saw_battle:  # the level is drawn only in battle
                 target[N + LEVEL_COLUMN] = 0.0
+        if self.progress:
+            known = not self.replay
+            target = np.concatenate([target, lstm_memory.progress_target(base, known, known)])
         return target
 
     def step(self, action):

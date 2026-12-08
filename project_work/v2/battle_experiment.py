@@ -114,7 +114,7 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
         from battle_aux import BattleMemoryLabels
 
         # Outside EpisodeLog, as in context_experiment: the label array is not JSON.
-        env = BattleMemoryLabels(env)
+        env = BattleMemoryLabels(env, progress=getattr(args, "aux_targets", "memory") == "memory_progress")
     return Monitor(env, info_keywords=("is_success", "end_reason", "deaths", "training_reset"))
 
 
@@ -146,6 +146,12 @@ def parser():
     p.add_argument("--cure-prefix-tail", type=int, default=16, help="Forced actions shown")
     p.add_argument("--cure-max-actions", type=int, default=32, help="After the prefix")
     p.add_argument("--reward-preset", choices=sorted(PRESETS), default="dense")
+    p.add_argument("--navigation-scale", type=float,
+                   help="Default: parent's (1). Multiplies the path potential and so every "
+                   "navigation shaping reward")  # fmt: skip
+    p.add_argument("--explore-weight", type=float,
+                   help="Default: parent's. Scales the route reward for new tiles "
+                   "(reward_scale x explore_weight x 0.1 per tile)")  # fmt: skip
     p.add_argument("--battle-timeout-penalty", type=float, help="Default: preset's")
     p.add_argument("--death-penalty", type=float, help="Default: preset's")
     p.add_argument("--violation-penalty", type=float, help="Default: preset's")
@@ -167,6 +173,19 @@ def parser():
         "--aux-coef",
         type=float,
         help="Recurrent parents: add the memory auxiliary loss at this weight (e.g. 0.1)",
+    )
+    p.add_argument(
+        "--aux-targets",
+        choices=("memory", "memory_progress"),
+        default="memory",
+        help="With --aux-coef: memory_progress adds the forest trainer flags and the explore "
+        "map around the player (lstm_memory.progress_target) as prediction targets",
+    )
+    p.add_argument(
+        "--load-lstm",
+        action="store_true",
+        help="Recurrent parents: replay rows with a saved LSTM state start from it "
+        "(lstm_inject.MemoryRecurrentPPO) instead of zeros",
     )
     p.add_argument("--device", default="cuda")
     p.add_argument(
@@ -200,7 +219,9 @@ def main(argv=None):
         p.error("Parent assets do not match")
     # A parent that is itself a battle_experiment run records the snapshot config its
     # banks were checked against; its own config differs from that only in reward keys
-    # this script sets (navigation_gamma, violation_penalty), which snapshots do not hold.
+    # this script sets (navigation_gamma, navigation_scale, violation_penalty, explore_weight),
+    # which snapshots do not hold (restore recomputes the saved reward baseline and path
+    # potential under the new weights).
     config_sha = parent.get("snapshot_config_sha256") or snapshot_config_sha(
         parent["config"], parent["rom_sha1"], parent["state_sha1"]
     )
@@ -270,6 +291,16 @@ def main(argv=None):
         # Potential-based path shaping keeps the optimal policy only at PPO's gamma, so
         # both change together. The bank check above uses the parent's config.
         config["navigation_gamma"] = args.gamma = args.discount
+    parent_explore_weight = config.get("explore_weight", 1)
+    parent_navigation_scale = config.get("navigation_scale", 1.0)
+    if args.navigation_scale is not None:
+        if not args.navigation_scale > 0:
+            p.error("--navigation-scale must be positive")
+        config["navigation_scale"] = args.navigation_scale
+    if args.explore_weight is not None:
+        if not args.explore_weight >= 0:
+            p.error("--explore-weight must be non-negative")
+        config["explore_weight"] = args.explore_weight
     if args.start_potions:
         # Every reset (route workers, battle/area replay starts, evaluations that read this
         # manifest's config) holds this many Potions unless one is already in the bag.
@@ -312,6 +343,12 @@ def main(argv=None):
             for key in ("learning_rate", "target_kl", "gamma"):
                 if key in overrides:
                     setattr(source, key, overrides[key])
+            algorithm_cls = None
+            if args.load_lstm:
+                from context_aux import ContextPPO
+                from lstm_inject import with_loaded_lstm
+
+                algorithm_cls = with_loaded_lstm(ContextPPO)
             model = convert_parent(
                 source,
                 env,
@@ -320,7 +357,8 @@ def main(argv=None):
                 device=args.device,
                 n_steps=overrides.get("n_steps"),
                 batch_size=overrides.get("batch_size"),
-                targets="memory",
+                targets=args.aux_targets,
+                algorithm=algorithm_cls,
             )
             model.context_coef = args.aux_coef
             if (args.parent / "memory_head.pt").exists():
@@ -328,7 +366,14 @@ def main(argv=None):
                 head_source = str((args.parent / "memory_head.pt").resolve())
             callbacks.insert(0, ContextCallback())
         else:
-            model = ALGORITHMS[algorithm].load(
+            cls = ALGORITHMS[algorithm]
+            if args.load_lstm:
+                if algorithm != "lstm":
+                    p.error("--load-lstm needs a recurrent (lstm) parent")
+                from lstm_inject import MemoryRecurrentPPO
+
+                cls = MemoryRecurrentPPO
+            model = cls.load(
                 args.parent / "final.zip",
                 env=env,
                 device=args.device,
@@ -366,15 +411,21 @@ def main(argv=None):
             "auxiliary": None
             if args.aux_coef is None
             else {
-                "training_class": "context_aux.ContextPPO",
-                "targets": "memory",
+                "training_class": type(model).__name__,
+                "targets": args.aux_targets,
                 "coef": args.aux_coef,
                 "backprop": True,
                 "memory_head_from": head_source,
                 "head_targets_loaded": head_targets,
-                "targets_list": list(lstm_memory.TARGET_NAMES),
-                "replay_masked_targets": "battle_aux.HISTORY; owned_gt1 until a battle "
-                "or an owned-count change in the episode; lead_level until a battle",
+                "targets_list": list(lstm_memory.TARGET_NAMES)
+                + (
+                    list(lstm_memory.PROGRESS_NAMES) + [f"explore_map_{lstm_memory.GRID}x{lstm_memory.GRID}"]
+                    if args.aux_targets == "memory_progress"
+                    else []
+                ),
+                "replay_masked_targets": "battle_aux.HISTORY (and the progress block); owned_gt1 "
+                "until a battle or an owned-count change in the episode; lead_level until a "
+                "battle. Not masked at replay starts that load a saved LSTM state.",
             },
             "optimizer": {
                 "learning_rate": model.learning_rate,
@@ -387,6 +438,7 @@ def main(argv=None):
                 "parent_gamma": parent_gamma,
             },
             "battle": {
+                "load_lstm": args.load_lstm,
                 "route_workers": route_workers,
                 "replay_workers": replay_workers,
                 "cure_workers": args.cure_workers,
@@ -395,6 +447,10 @@ def main(argv=None):
                 "area_share": args.area_share,
                 "max_area_actions": args.max_area_actions,
                 "area_weighting": args.area_weighting,
+                "explore_weight": config.get("explore_weight", 1),
+                "parent_explore_weight": parent_explore_weight,
+                "navigation_scale": config.get("navigation_scale", 1.0),
+                "parent_navigation_scale": parent_navigation_scale,
                 "max_battle_actions": args.max_battle_actions,
                 "battle_timeout_penalty": args.battle_timeout_penalty,
                 "weights": asdict(weights),
@@ -456,6 +512,7 @@ def main(argv=None):
                 "total_timesteps": model.num_timesteps,
                 "seconds": time.monotonic() - start,
                 "worker_stats": env.env_method("battle_stats"),
+                "loaded_lstm_starts": getattr(model, "loaded_lstm_starts", None),
             },
         )
     finally:

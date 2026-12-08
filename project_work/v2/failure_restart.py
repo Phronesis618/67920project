@@ -83,6 +83,15 @@ def restore(env, blob):
         env.pyboy.events[:] = [WindowEvent(e) for e in payload["pending_inputs"]]
     for key, value in attrs.items():
         setattr(env, key, value)
+    # The saved reward baseline was computed under the capturing run's weights; recompute it
+    # under this env's (e.g. a different explore_weight), so the first step pays only for
+    # what that step changes. Unchanged weights reproduce the saved value.
+    if hasattr(env, "get_game_state_reward"):
+        env.progress_reward = env.get_game_state_reward()
+        env.total_reward = sum(env.progress_reward.values())
+    # Likewise the saved path potential (e.g. a different navigation_scale).
+    if getattr(env, "navigation_reward", False):
+        env.previous_potential = env.read_navigation()[2]
     # Return the saved observation rather than advancing the frame stack a second time.
     return copy.deepcopy(payload["observation"])
 

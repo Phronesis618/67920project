@@ -42,6 +42,9 @@ class RedGymEnv(BaseRedGymEnv):
         self.violation_penalty = float(config.get("violation_penalty", 0))
         self.navigation_reward = config.get("navigation_reward", False)
         self.navigation_gamma = float(config.get("navigation_gamma", 0.997))
+        # Multiplies the path potential (hence every shaping reward, including the -potential
+        # paid at a true terminal state). Potential-based, so the optimal policy is unchanged.
+        self.navigation_scale = float(config.get("navigation_scale", 1.0))
         self.position_mode = config.get("position_mode", POSITION_VERSION)
         if self.position_mode not in (POSITION_VERSION, "legacy-raw"):
             raise ValueError("Unsupported position_mode")
@@ -51,6 +54,8 @@ class RedGymEnv(BaseRedGymEnv):
         if self.navigation_reward:
             if not 0 < self.navigation_gamma <= 1:
                 raise ValueError("navigation_gamma must be in (0, 1]")
+            if not self.navigation_scale > 0:
+                raise ValueError("navigation_scale must be positive")
             expected = config.get("navigation_graph_sha256")
             if expected is not None and expected != graph_sha256():
                 raise ValueError("Navigation graph differs from the training manifest")
@@ -133,13 +138,14 @@ class RedGymEnv(BaseRedGymEnv):
         if not self.navigation_reward:
             return None, None, 0.0
         x, y, map_id = self.get_game_coords()
-        return navigation_state(
+        goal, distance, potential = navigation_state(
             map_id,
             x,
             y,
             got_parcel=self.read_bit(0xD74E, 1),
             got_pokedex=self.read_bit(0xD74B, 5),
         )
+        return goal, distance, self.navigation_scale * potential
 
     def raw_game_coords(self):
         return super().get_game_coords()

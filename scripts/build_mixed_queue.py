@@ -127,6 +127,18 @@ def build(args):
     if args.area_weighting:
         cure += ["--area-weighting", args.area_weighting]
         contract += f" Area starts drawn by group ({args.area_weighting}) first."
+    if args.navigation_scale is not None:
+        cure += ["--navigation-scale", str(args.navigation_scale)]
+        contract += f" Navigation shaping x{args.navigation_scale} (path potential scaled)."
+    if args.explore_weight is not None:
+        cure += ["--explore-weight", str(args.explore_weight)]
+        contract += f" Route explore weight {args.explore_weight} (new-tile reward x weight)."
+    if args.load_lstm:
+        cure += ["--load-lstm"]
+        contract += " Replay rows with a saved LSTM state start from it (lstm_inject)."
+    if args.aux_coef is not None:
+        cure += ["--aux-coef", str(args.aux_coef), "--aux-targets", args.aux_targets]
+        contract += f" Memory auxiliary loss x{args.aux_coef} ({args.aux_targets} targets)."
     if args.start_potions:
         cure += ["--start-potions", str(args.start_potions)]
         contract += f" Start items: {args.start_potions} Potion(s) at every non-prefix start."
@@ -153,7 +165,7 @@ def build(args):
             run = args.campaign / "runs" / name
             train = {
                 "id": f"train-{name}",
-                "timeout_seconds": 14 * 3600,
+                "timeout_seconds": int(args.train_hours * 3600),
                 "command": [
                     py,
                     str(src / "project_work/v2/battle_experiment.py"),
@@ -219,10 +231,16 @@ def main(argv=None):
     p.add_argument("--cure-workers", type=int, default=0)
     p.add_argument("--start-potions", type=int, default=0)
     p.add_argument("--area-weighting", choices=("depth",))
+    p.add_argument("--explore-weight", type=float, help="Default: parent's")
+    p.add_argument("--navigation-scale", type=float, help="Default: parent's (1)")
+    p.add_argument("--load-lstm", action="store_true", help="Start replay rows from saved LSTM states")
+    p.add_argument("--aux-coef", type=float, help="Memory auxiliary loss weight")
+    p.add_argument("--aux-targets", choices=("memory", "memory_progress"), default="memory")
     p.add_argument("--cure-bank", type=Path, help="Default: --poison-bank")
     p.add_argument("--cure-prefix-tail", type=int, default=16)
     p.add_argument("--cure-max-actions", type=int, default=32)
     p.add_argument("--stop-at", default="2026-12-03T12:00:00+00:00")
+    p.add_argument("--train-hours", type=float, default=14.0, help="Training job timeout")
     args = p.parse_args(argv)
     if len(args.train_seeds) < 2 and len(args.parents) < 3:
         p.error("Seed every comparison: use at least two training seeds or three parents")

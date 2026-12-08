@@ -26,7 +26,16 @@ def make_env(config, output, rank, targets="context"):
 
 
 def convert_parent(
-    parent, env, *, seed, backprop, device, n_steps=None, batch_size=None, targets="context"
+    parent,
+    env,
+    *,
+    seed,
+    backprop,
+    device,
+    n_steps=None,
+    batch_size=None,
+    targets="context",
+    algorithm=None,
 ):
     """Retain all actor/critic weights and Adam moments; only the readout is new."""
     kwargs = {
@@ -51,7 +60,7 @@ def convert_parent(
     if n_steps is not None:
         kwargs.update(n_steps=n_steps, batch_size=batch_size)
     kwargs["policy_kwargs"] = dict(kwargs["policy_kwargs"] or {}, context_targets=targets)
-    model = ContextPPO(
+    model = (algorithm or ContextPPO)(
         "MultiInputLstmPolicy",
         env,
         seed=seed,

@@ -113,3 +113,48 @@ def test_ordinary_arm_exact_reward_equivalence_and_bounded_bank(snapshot_pyboy, 
     finally:
         ordinary.close()
         wrapped.close()
+
+
+def test_restore_rebases_reward_baseline_under_the_restoring_env_weights(snapshot_pyboy, config):
+    cfg = dict(config, observation_mode="pixels", max_steps=100, navigation_reward=True)
+    saver = RedGymEnv(dict(cfg, explore_weight=0.025))
+    loader = RedGymEnv(dict(cfg, explore_weight=0.25))
+    try:
+        saver.reset(seed=3)
+        for a in (0, 0, 3, 3):
+            obs, *_ = saver.step(a)
+        saved = capture(saver, obs)
+        assert len(saver.seen_coords) > 0
+        loader.reset(seed=4)
+        restore(loader, saved)
+        assert loader.total_reward == pytest.approx(sum(loader.get_game_state_reward().values()))
+        assert loader.progress_reward["explore"] == pytest.approx(
+            10 * saver.progress_reward["explore"]
+        )
+        # Restoring under the same weights reproduces the saved baseline exactly.
+        before = saver.total_reward
+        restore(saver, saved)
+        assert saver.total_reward == pytest.approx(before)
+    finally:
+        saver.close()
+        loader.close()
+
+
+def test_restore_rebases_path_potential_under_the_restoring_env_scale(snapshot_pyboy, config):
+    cfg = dict(config, observation_mode="pixels", max_steps=100, navigation_reward=True)
+    saver = RedGymEnv(cfg)
+    loader = RedGymEnv(dict(cfg, navigation_scale=4.0))
+    try:
+        saver.reset(seed=3)
+        for a in (0, 3):
+            obs, *_ = saver.step(a)
+        saved = capture(saver, obs)
+        loader.reset(seed=4)
+        restore(loader, saved)
+        assert loader.previous_potential == pytest.approx(4 * saver.previous_potential)
+        before = saver.previous_potential
+        restore(saver, saved)
+        assert saver.previous_potential == pytest.approx(before)
+    finally:
+        saver.close()
+        loader.close()

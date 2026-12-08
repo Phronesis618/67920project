@@ -28,8 +28,17 @@ from stable_baselines3.common.utils import explained_variance
 from torch import nn
 from torch.nn import functional as F
 
-TARGET_WIDTH = {"context": 4, "memory": 2 * len(lstm_memory.TARGETS)}  # memory: values + masks
-HEAD_WIDTH = {"context": 6, "memory": lstm_memory.HEAD_DIM}
+TARGET_WIDTH = {
+    "context": 4,
+    "memory": 2 * len(lstm_memory.TARGETS),  # memory: values + masks
+    # memory_progress: the memory set, then lstm_memory.progress_target's block
+    "memory_progress": 2 * len(lstm_memory.TARGETS) + lstm_memory.PROGRESS_DIM + lstm_memory.PROGRESS_MASKS,
+}
+HEAD_WIDTH = {
+    "context": 6,
+    "memory": lstm_memory.HEAD_DIM,
+    "memory_progress": lstm_memory.HEAD_DIM + lstm_memory.PROGRESS_DIM,
+}
 
 
 def context_target(env):
@@ -160,9 +169,27 @@ def context_layout(logits):
 def memory_prediction_loss(logits, targets, mask):
     """lstm_memory.label_loss over the memory set; padding and invalid labels excluded."""
     n = len(lstm_memory.TARGETS)
-    values, valid = targets[mask, :n], targets[mask, n:]
-    loss, _ = lstm_memory.label_loss(logits[mask], values, valid, balance_batch=True)
+    values, valid = targets[mask, :n], targets[mask, n : 2 * n]
+    loss, _ = lstm_memory.label_loss(
+        logits[mask, : lstm_memory.HEAD_DIM], values, valid, balance_batch=True
+    )
     return loss
+
+
+def memory_progress_loss(logits, targets, mask):
+    """Mean over every present target of the memory set and the progress block."""
+    n = len(lstm_memory.TARGETS)
+    total, per_target = lstm_memory.label_loss(
+        logits[mask, : lstm_memory.HEAD_DIM], targets[mask, :n], targets[mask, n : 2 * n],
+        balance_batch=True,
+    )  # fmt: skip
+    n_memory = int((~th.isnan(per_target)).sum())
+    extra, n_extra = lstm_memory.progress_loss(
+        logits[mask, lstm_memory.HEAD_DIM :], targets[mask, 2 * n :]
+    )
+    if n_memory + n_extra == 0:
+        return logits.sum() * 0
+    return (total * n_memory + extra) / (n_memory + n_extra)
 
 
 class ContextPolicy(RecurrentMultiInputActorCriticPolicy):
@@ -207,8 +234,8 @@ class ContextPolicy(RecurrentMultiInputActorCriticPolicy):
             features, lstm_states, episode_starts, self.lstm_actor
         )
         logits = self.context_head(latent).detach()
-        if self.context_targets == "memory":
-            self.last_memory_logits = logits
+        if self.context_targets in ("memory", "memory_progress"):
+            self.last_memory_logits = logits[..., : lstm_memory.HEAD_DIM]
             logits = context_layout(logits)
         self.last_context_logits = logits
         return self._get_action_dist_from_latent(self.mlp_extractor.forward_actor(latent)), states
@@ -294,9 +321,10 @@ class ContextPPO(RecurrentPPO):
                 )
                 value_loss = ((data.returns - predicted) ** 2)[mask].mean()
                 entropy_loss = log_prob[mask].mean() if entropy is None else -entropy[mask].mean()
-                loss_fn = (
-                    memory_prediction_loss if self.context_targets == "memory" else prediction_loss
-                )
+                loss_fn = {
+                    "memory": memory_prediction_loss,
+                    "memory_progress": memory_progress_loss,
+                }.get(self.context_targets, prediction_loss)
                 aux_loss = loss_fn(logits, data.context_targets, mask)
                 loss = (
                     policy_loss

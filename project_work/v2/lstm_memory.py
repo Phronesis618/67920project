@@ -255,3 +255,53 @@ def memory_target(env, last_wild_step):
     battle = np.array([env.read_m(BATTLE_TYPE_ADDRESS)])
     targets, target_mask = targets_from(labels[None], mask[None], battle, [lead_level(env)])
     return np.concatenate([targets[0], target_mask[0]]).astype(np.float32)
+
+
+# Progress targets (a separate block after TARGETS, used by the "memory_progress" set in
+# context_aux): Viridian Forest trainer flags and the explore map around the player. Both
+# are settled history that the screens do not show. Trainer flags: wEventFlags 0xD7F3
+# bits 2-4 (trainers 0, 1, 2; trainer 2 is the Bug Catcher blocking the exit lane).
+# Explore map: which tiles in a GRID x GRID window centred on the player this episode has
+# stood on (the env's seen_coords, the set its explore reward counts).
+FOREST_TRAINER_FLAGS = (0xD7F3, (2, 3, 4))
+GRID = 7
+PROGRESS_NAMES = ("forest_trainer_0", "forest_trainer_1", "forest_trainer_2")
+PROGRESS_DIM = len(PROGRESS_NAMES) + GRID * GRID  # head outputs = target values
+PROGRESS_MASKS = 2  # one validity flag for the trainer flags, one for the map
+
+
+def progress_target(env, flags_known=True, map_known=True):
+    """[3 trainer flags, GRID*GRID visited cells, 2 validity flags] for the current state."""
+    address, bits = FOREST_TRAINER_FLAGS
+    value = env.read_m(address)
+    flags = [float((value >> b) & 1) for b in bits]
+    x, y, m = env.get_game_coords()
+    half = GRID // 2
+    seen = env.seen_coords
+    cells = [
+        float(f"x:{x + dx} y:{y + dy} m:{m}" in seen)
+        for dy in range(-half, half + 1)
+        for dx in range(-half, half + 1)
+    ]
+    return np.array(flags + cells + [float(flags_known), float(map_known)], dtype=np.float32)
+
+
+def progress_loss(prediction, target):
+    """Masked loss of the progress block: each trainer flag counts as one target and the
+    whole map as one more. Returns (sum of present target losses, number present)."""
+    k = len(PROGRESS_NAMES)
+    flags_ok, map_ok = target[:, PROGRESS_DIM] > 0, target[:, PROGRESS_DIM + 1] > 0
+    losses = []
+    for i in range(k):
+        if flags_ok.any():
+            y, out = target[flags_ok, i], prediction[flags_ok, i]
+            each = th.nn.functional.binary_cross_entropy_with_logits(out, y, reduction="none")
+            losses.append(th.stack([each[y == c].mean() for c in th.unique(y)]).mean())
+    if map_ok.any():
+        y, out = target[map_ok, k:PROGRESS_DIM], prediction[map_ok, k:PROGRESS_DIM]
+        each = th.nn.functional.binary_cross_entropy_with_logits(out, y, reduction="none")
+        # Visited and unvisited cells weighted equally, so "all visited" cannot win.
+        losses.append(0.5 * (each[y > 0].mean() + each[y == 0].mean()) if (y > 0).any() and (y == 0).any() else each.mean())
+    if not losses:
+        return prediction.sum() * 0, 0
+    return th.stack(losses).sum(), len(losses)
