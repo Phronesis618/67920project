@@ -11,6 +11,12 @@ area start (``battle`` 0, ``map`` 51).
 Training restores these as start states only (BattleReplay area pool: the episode ends on
 leaving the forest or after ``max_area_actions``). No recorded action reaches the policy:
 there are no forced actions and no imitation targets.
+
+``--post-forest`` captures instead the first overworld move onto Route 2 north, Pewter
+City, the Pewter Pokemon Center and the Pewter Gym after the episode's forest arrival.
+These rows carry ``area_maps`` (Route 2 north, Pewter and its buildings) and
+``max_actions``, so a start in town may walk into the Center or the gym and fight there;
+it ends on leaving those maps, a wipe, beating Brock, or the action cap.
 """
 
 import argparse
@@ -36,6 +42,10 @@ from failure_restart import capture, restore
 FOREST = 51
 BUTTONS = ("down", "left", "right", "up", "A", "B", "start")
 CHECKPOINTS = (210, 195, 180, 165, 150, 135, 120, 105)
+# Route 2 (north of the forest), its gate, Diglett's Cave entrance and trade house; Pewter
+# City, Museum floors, Gym, Nidoran house, Mart, speech house, Pokemon Center.
+POST_FOREST_MAPS = (47, 13, 46, 48, 2, 52, 53, 54, 55, 56, 57, 58)
+POST_CHECKPOINTS = {"route2_north": 13, "pewter": 2, "pewter_center": 58, "pewter_gym": 54}
 
 
 def distances():
@@ -70,6 +80,25 @@ def select(actions, dist, checkpoints=CHECKPOINTS):
     return out
 
 
+def select_post(actions):
+    """{label: action index} of the first overworld move onto each POST_CHECKPOINTS map
+    after the episode's first forest step, with a living party, before the last step."""
+    forest = next((i for i, a in enumerate(actions) if a["position"][2] == FOREST), None)
+    out = {}
+    if forest is None:
+        return out
+    for i in range(forest + 1, len(actions) - 1):
+        a, prev = actions[i], actions[i - 1]
+        if a["battle"] != 0 or a["position"] == prev["position"]:
+            continue
+        if not any(p["hp"] > 0 for p in a["party"]):
+            continue
+        for label, m in POST_CHECKPOINTS.items():
+            if a["position"][2] == m and label not in out:
+                out[label] = i
+    return out
+
+
 def dense(actions, dist, max_distance, stride):
     """Every ``stride``-th capturable step (as in ``select``) at depth <= ``max_distance``."""
     keep = []
@@ -101,13 +130,16 @@ def plan(
     dense_stride=8,
     episode=None,
     after_step=None,
+    post_forest=False,
 ):
     """[(trace, {episode: {index: checkpoint}})] balanced per checkpoint.
 
     With ``dense_max``, every ``dense_stride``-th capturable step at depth <= ``dense_max``
     is taken instead (labelled checkpoint ``dense_max``), up to ``per_checkpoint``.
     ``episode`` keeps only that episode index; ``after_step`` only steps after that step."""
-    checkpoints = (dense_max,) if dense_max is not None else CHECKPOINTS
+    checkpoints = (
+        tuple(POST_CHECKPOINTS) if post_forest else (dense_max,) if dense_max is not None else CHECKPOINTS
+    )
     rng = np.random.default_rng(seed)
     candidates, skipped = defaultdict(list), Counter()
     for trace in traces:
@@ -126,6 +158,10 @@ def plan(
             if not path.exists():
                 continue
             actions = read_actions(path)
+            if post_forest:
+                for c, i in select_post(actions).items():
+                    candidates[c].append((str(trace), k, i))
+                continue
             if dense_max is not None:
                 for i in dense(actions, dist, dense_max, dense_stride):
                     if after_step is not None and actions[i]["step"] <= after_step:
@@ -148,7 +184,7 @@ def plan(
 
 def replay(job):
     """Replay one trace in order; save the chosen steps. Returns (rows, stats)."""
-    trace, wanted, output, rom, state = job
+    trace, wanted, output, rom, state, post_max_actions = job
     from diagnose_forest import ForestObserver
 
     summary = json.loads((trace / "summary.json").read_text())
@@ -181,17 +217,22 @@ def replay(job):
                     if c is not None:
                         blob = capture(env, obs)
                         digest = hashlib.sha256(blob).hexdigest()
-                        name = f"forest-d{c:03d}-{digest[:16]}.pkl.gz"
+                        post = isinstance(c, str)
+                        name = (f"post-{c}" if post else f"forest-d{c:03d}") + f"-{digest[:16]}.pkl.gz"
                         (output / name).write_bytes(blob)
                         poisoned = any(m["status"] & 8 and m["hp"] > 0 for m in now["party"])
-                        rows.append({
-                            "file": name, "sha256": digest, "battle": 0, "map": FOREST,
-                            "mode": "forest_depth", "checkpoint": c,
-                            "distance": distances_cache[f"{FOREST},{a['position'][0]},{a['position'][1]}"],
+                        x, y, m_ = a["position"]
+                        row = {
+                            "file": name, "sha256": digest, "battle": 0, "map": m_,
+                            "mode": "post_forest" if post else "forest_depth", "checkpoint": c,
+                            "distance": distances_cache.get(f"{m_},{x},{y}"),
                             "position": a["position"], "party": [(m["hp"], m["max_hp"]) for m in now["party"]],
                             "poisoned": poisoned, "source_trace": str(trace), "episode": k,
                             "original_step": a["step"], "source_end_reason": record["info"]["end_reason"],
-                        })  # fmt: skip
+                        }  # fmt: skip
+                        if post:
+                            row.update(area_maps=list(POST_FOREST_MAPS), max_actions=post_max_actions)
+                        rows.append(row)
                         stats["captured"] += 1
                     if terminated or truncated:
                         break
@@ -234,6 +275,8 @@ def main(argv=None):
     p.add_argument("--after-step", type=int, help="Only steps after this one")
     p.add_argument("--group", help="Checkpoint label for the captured rows (default: depth)")
     p.add_argument("--trace-timeout", type=float, default=5400, help="Seconds for all traces")
+    p.add_argument("--post-forest", action="store_true", help="Route 2 north / Pewter starts")
+    p.add_argument("--post-max-actions", type=int, default=4096, help="Action cap of those starts")
     p.add_argument("--rom", type=Path, default=ROOT / "project_work/PokemonRed.gb")
     p.add_argument("--state", type=Path, default=ROOT / "project_work/has_pokedex_nballs.state")
     args = p.parse_args(argv)
@@ -250,6 +293,7 @@ def main(argv=None):
         args.dense_stride,
         args.episode,
         args.after_step,
+        args.post_forest,
     )
     print(json.dumps({"plan": counts, "skipped_traces": skipped, "traces": len(jobs)}), flush=True)
     args.output.mkdir(parents=True)
@@ -257,7 +301,7 @@ def main(argv=None):
     # One process per trace (a hung worker cannot stall the rest), each with a deadline.
     with Pool(args.workers, maxtasksperchild=1) as pool:
         pending = [
-            (t, pool.apply_async(replay, ((t, w, args.output, args.rom, args.state),)))
+            (t, pool.apply_async(replay, ((t, w, args.output, args.rom, args.state, args.post_max_actions),)))
             for t, w in jobs
         ]
         start = time.monotonic()
@@ -294,7 +338,11 @@ def main(argv=None):
         "source run), required equal to the main bank's",
         "created_utc": datetime.now(UTC).isoformat(),
         "script_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "checkpoints": [args.dense_max_distance] if args.dense_max_distance else list(CHECKPOINTS),
+        "checkpoints": list(POST_CHECKPOINTS)
+        if args.post_forest
+        else [args.dense_max_distance]
+        if args.dense_max_distance
+        else list(CHECKPOINTS),
         "dense": {"max_distance": args.dense_max_distance, "stride": args.dense_stride}
         if args.dense_max_distance
         else None,

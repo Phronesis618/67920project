@@ -922,3 +922,55 @@ def test_depth_weighting_draws_area_groups_evenly(snapshot_pyboy, config, tmp_pa
     assert shares[None] < 0.2 < shares["depth"]  # 1/11 uniform vs 1/3 by group
     with pytest.raises(ValueError):
         BattleReplay(RedGymEnv(cfg), tmp_path / "bank", area_share=1.0, area_weighting="x")
+
+
+def test_area_rows_may_span_several_maps_and_carry_their_own_action_cap(
+    snapshot_pyboy, config, tmp_path
+):
+    cfg = dict(config, max_steps=50)
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "bank", cfg)
+    finally:
+        source.close()
+    rows = json.loads((tmp_path / "bank" / "bank.json").read_text())
+    rows[0].update(area_maps=[0, 58], max_actions=5)
+    (tmp_path / "bank" / "bank.json").write_text(json.dumps(rows))
+    env = BattleReplay(RedGymEnv(cfg), tmp_path / "bank", area_share=1.0, max_area_actions=9)
+    try:
+        env.reset()
+        p = env.unwrapped.pyboy
+        p.set_map(58)  # a listed map (e.g. the town's Pokemon Center): keeps going
+        assert not env.step(4)[3]
+        p.set_map(0)
+        assert not env.step(4)[3]
+        p.set_map(1)
+        _, _, terminated, truncated, info = env.step(4)
+        assert truncated and not terminated and info["end_reason"] == "left_area"
+
+        env.reset()
+        results = [env.step(4) for _ in range(5)]
+        assert [r[3] for r in results].index(True) == 4  # the row's cap, not max_area_actions
+        assert results[-1][4]["end_reason"] == "area_timeout"
+    finally:
+        env.close()
+
+
+def test_center_heals_are_counted_but_not_rewarded(fake_pyboy, config):
+    env = BattleReward(RedGymEnv(dict(config, max_steps=8)), PRESETS["outcome"], gamma=1.0)
+    try:
+        env.reset(seed=0)
+        terms = script(
+            env,
+            [
+                lambda p: p.set_mon(slot=0, hp=5),  # hurt, on the overworld
+                lambda p: p.set_mon(slot=0, hp=20),  # healed outside a Center: not counted
+                lambda p: p.set_mon(slot=0, hp=5),
+                lambda p: (p.set_map(58), p.set_mon(slot=0, hp=20)),  # Pewter Center heal
+                lambda p: p.set_mon(slot=0, hp=20),  # still full: counted once
+            ],
+        )
+        assert env.totals["center_heals"] == 1
+        assert all("center" not in k for t in terms for k in t)
+    finally:
+        env.close()

@@ -30,6 +30,7 @@ from memory_addresses import BATTLE_TYPE_ADDRESS, BOX_COUNT_ADDRESS, PARTY_SIZE_
 # snapshots: species/HP/max HP/level match the visible wild and trainer battles.
 ENEMY_SPECIES, ENEMY_HP, ENEMY_LEVEL, ENEMY_MAX_HP = 0xCFE5, 0xCFE6, 0xCFF3, 0xCFF4
 AREA, WILD, TRAINER = 0, 1, 2  # bank row "battle" values; AREA = overworld start
+CENTER_MAPS = (41, 58)  # Viridian and Pewter Pokemon Centers
 
 ROM_SHA1 = "ea9bcae617fdf159b045185467ae58b2e4a48b9a"
 # Bank 0x0f; verify instruction bytes before installing PyBoy execution hooks.
@@ -246,6 +247,7 @@ class BattleReward(gym.Wrapper):
         self.pending_rejected = 0
         self.lost = False
         self.cures = CureWatch(base)
+        self.last_hp = base.read_hp_fraction()
         self.totals = Counter()
 
     def reset(self, **kwargs):
@@ -342,6 +344,12 @@ class BattleReward(gym.Wrapper):
                 self.totals["legal_catches"] += 1
         self.owned = owned
 
+        # Logged only (no reward): the party restored to full HP inside a Pokemon Center.
+        hp = base.read_hp_fraction()
+        if not now and base.get_game_coords()[2] in CENTER_MAPS and self.last_hp < 1.0 <= hp:
+            self.totals["center_heals"] += 1
+        self.last_hp = hp
+
         cap = base.level_cap if base.level_cap is not None else 100
         for mon in base.read_party_mons():
             old = self.levels.get(mon.identity)
@@ -424,7 +432,9 @@ class BattleReplay(gym.Wrapper):
     Battle starts end when that battle ends. Area starts (overworld, no encounter yet
     in the area) end when the player leaves the area's map or after
     ``max_area_actions``; the LSTM therefore sees every encounter that decides whether
-    a later catch is legal. Ends are time-limit-style truncations (the game continues),
+    a later catch is legal. An area row may widen both: ``area_maps`` lists the maps the
+    episode may move between (e.g. a town and its buildings) and ``max_actions`` replaces
+    ``max_area_actions`` for that row. Ends are time-limit-style truncations (the game continues),
     so SB3 bootstraps. Any single battle lasting ``max_battle_actions`` instead
     terminates with ``timeout_penalty``, like a loss: bootstrapping it would make a
     stall to the cap worth more than losing. LSTM hidden state resets as at any
@@ -700,9 +710,11 @@ class BattleReplay(gym.Wrapper):
             elif self.active["battle"] != AREA:
                 if not in_battle:
                     end = "battle_over"
-            elif not in_battle and base.get_game_coords()[2] != self.active["map"]:
+            elif not in_battle and base.get_game_coords()[2] not in self.active.get(
+                "area_maps", (self.active["map"],)
+            ):
                 end = "left_area"
-            elif self.actions >= self.max_area_actions:
+            elif self.actions >= self.active.get("max_actions", self.max_area_actions):
                 end = "area_timeout"
             if end == "battle_timeout":
                 # Scored like a loss (which terminates): no bootstrap, so a stall to the

@@ -1,7 +1,8 @@
-"""Copy a bank, attaching to each forest start state the policy's LSTM memory at that point.
+"""Copy a bank, attaching to each start state the policy's LSTM memory at that point.
 
 Rows captured by capture_forest_starts.py record their source route evaluation (trace,
-episode, step). Each trace is replayed in its original episode order with the recorded
+episode, step); battle rows from capture_battles.py record it as ``source_dir``, and get
+memory the same way (so a wild-battle start knows whether this area's encounter is used). Each trace is replayed in its original episode order with the recorded
 buttons, verified step by step as in the capture. On the episodes that hold rows, the
 given model's LSTM runs on every observation from the episode's first step, as when the
 model plays: its actor and critic states after reading the observation that chose each
@@ -9,7 +10,8 @@ action are the memory the model would carry into the next step. At each row's st
 state is re-captured and must be byte-identical to the stored snapshot; only then is the
 memory saved (``lstm_file``: npz with ``pi_h``, ``pi_c``, ``vf_h``, ``vf_c``, shape
 (layers, hidden)). Rows without a recorded trace (e.g. failure-bank transitions), and
-rows that fail the check, keep no memory and start from zeros as before.
+rows that fail the check, keep no memory and start from zeros as before; memory a row
+carried from an earlier model is dropped, never kept.
 
 The memory belongs to the model given here (normally the parent of the runs that will
 use the bank), whichever model played the source episode. Start states only: the
@@ -112,6 +114,16 @@ def replay(job):
     return out, dict(stats)
 
 
+def has_trace(row):
+    """Whether the row records where in which recorded episode it was captured."""
+    return {"episode", "original_step"} <= set(row) and ("source_trace" in row or "source_dir" in row)
+
+
+def without_memory(row):
+    """The row without memory fields from an earlier attach (their files are not copied)."""
+    return {k: v for k, v in row.items() if not k.startswith("lstm_")}
+
+
 def link(src, dst):
     if dst.exists():
         return
@@ -140,7 +152,7 @@ def main(argv=None):
     model_sha = hashlib.sha256(model_path.read_bytes()).hexdigest()
 
     def trace_of(row):
-        path = row["source_trace"]
+        path = row.get("source_trace") or row["source_dir"]
         for old, new in args.path_map:
             if path.startswith(old):
                 path = new + path[len(old) :]
@@ -148,7 +160,7 @@ def main(argv=None):
 
     by_trace = defaultdict(lambda: defaultdict(lambda: defaultdict(list)))
     for row in rows:
-        if row["battle"] == 0 and {"source_trace", "episode", "original_step"} <= set(row):
+        if has_trace(row):
             by_trace[trace_of(row)][row["episode"]][row["original_step"]].append(row)
     jobs = [
         (t, {k: dict(v) for k, v in eps.items()}, model_path, args.rom, args.state)
@@ -166,8 +178,12 @@ def main(argv=None):
             stats["traces"] += 1
     args.output.mkdir(parents=True)
     new_rows = []
+    dropped = 0
     for row in rows:
         link(args.bank / row["file"], args.output / row["file"])
+        if without_memory(row) != row:
+            dropped += 1
+            row = without_memory(row)
         blob = attached.get(row["file"])
         if blob is not None:
             digest = hashlib.sha256(blob).hexdigest()
@@ -185,6 +201,7 @@ def main(argv=None):
             "model_sha256": model_sha,
             "rows_with_trace": sum(len(v) for eps in by_trace.values() for s in eps.values() for v in s.values()),
             "attached": sum(1 for r in new_rows if r.get("lstm_file")),
+            "earlier_memory_dropped": dropped,
             "stats": dict(stats),
             "eligible_steps": eligible,
             "created_utc": datetime.now(UTC).isoformat(),

@@ -31,3 +31,20 @@ def test_dense_takes_every_nth_capturable_step_at_or_below_the_depth():
     actions = [step(0, 9)] + [step(0, y) for y in range(8, -1, -1)] + [step(0, 0)]
     # Capturable at depth <= 105: y = 5..0 (indices 4..9); every 2nd -> indices 4, 6, 8.
     assert dense(actions, dist, max_distance=105, stride=2) == [4, 6, 8]
+
+
+def test_select_post_takes_first_move_onto_each_map_after_the_forest():
+    from capture_forest_starts import select_post
+
+    actions = [
+        step(0, 5, m=13),  # Route 2 before the forest: not a post-forest start
+        step(0, 4, m=51),
+        step(0, 3, m=13),  # first Route 2 move after the forest
+        step(0, 2, m=13),
+        step(0, 2, m=2, battle=2),  # in battle: skipped
+        step(0, 1, m=2),  # Pewter City
+        step(0, 0, m=58, hp=0),  # fainted party: skipped
+        step(1, 0, m=58),  # Pewter Pokemon Center
+        step(1, 0, m=54),  # last step: never captured
+    ]
+    assert select_post(actions) == {"route2_north": 2, "pewter": 5, "pewter_center": 7}
