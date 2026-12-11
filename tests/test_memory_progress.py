@@ -134,3 +134,27 @@ def test_memory_progress_training_with_loaded_memory_runs_end_to_end():
     model.learn(32, callback=ContextCallback())
     assert model.loaded_lstm_starts > 0
     assert np.isfinite(model.logger.name_to_value.get("train/context_loss", 0.0))
+
+
+def test_a_parent_already_trained_with_the_loss_continues_with_its_head_and_optimizer(tmp_path):
+    torch.set_num_threads(1)
+    base = RecurrentPPO("MultiInputLstmPolicy", DummyVecEnv([TinyPixels]), n_steps=8, batch_size=8, seed=1)
+    algorithm = with_loaded_lstm(ContextPPO)
+    first = convert_parent(
+        base, DummyVecEnv([ProgressPixels]), seed=1, backprop=True, device="cpu", n_steps=16,
+        batch_size=16, targets="memory_progress", algorithm=algorithm,
+    )  # fmt: skip
+    first.learn(32, callback=ContextCallback())  # trains the head and fills Adam moments
+    first.save(tmp_path / "parent.zip")
+    parent = RecurrentPPO.load(tmp_path / "parent.zip", device="cpu")  # as battle_experiment loads it
+    second = convert_parent(
+        parent, DummyVecEnv([ProgressPixels]), seed=2, backprop=True, device="cpu", n_steps=16,
+        batch_size=16, targets="memory_progress", algorithm=algorithm,
+    )  # fmt: skip
+    for k, v in first.policy.state_dict().items():
+        assert torch.equal(v, second.policy.state_dict()[k]), k
+    old, new = first.policy.optimizer.state_dict(), second.policy.optimizer.state_dict()
+    assert len(new["param_groups"]) == 2 and new["state"].keys() == old["state"].keys()
+    for i in old["state"]:
+        assert torch.equal(old["state"][i]["exp_avg"], new["state"][i]["exp_avg"])
+    second.learn(16, callback=ContextCallback())

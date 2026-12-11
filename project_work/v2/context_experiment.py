@@ -37,7 +37,9 @@ def convert_parent(
     targets="context",
     algorithm=None,
 ):
-    """Retain all actor/critic weights and Adam moments; only the readout is new."""
+    """Retain all actor/critic weights and Adam moments; only the readout is new.
+
+    A parent that already carries the readout (trained with this loss) keeps it too."""
     kwargs = {
         key: getattr(parent, key)
         for key in (
@@ -69,15 +71,21 @@ def convert_parent(
         context_coef=0.1,
         **kwargs,
     )
+    head = {"context_head.weight", "context_head.bias"}
+    # A parent trained with this auxiliary loss already has the readout: continue it as is
+    # (a head for other targets has another shape and fails to load).
+    continuing = head <= set(parent.policy.state_dict())
     missing, unexpected = model.policy.load_state_dict(parent.policy.state_dict(), strict=False)
-    if set(missing) != {"context_head.weight", "context_head.bias"} or unexpected:
+    if set(missing) != (set() if continuing else head) or unexpected:
         raise ValueError((missing, unexpected))
     old = copy.deepcopy(parent.policy.optimizer.state_dict())
-    if len(old["param_groups"]) != 1:
-        raise ValueError("Expected an ordinary upstream parent optimizer")
     new = model.policy.optimizer.state_dict()
-    assert old["param_groups"][0]["params"] == new["param_groups"][0]["params"]
-    old["param_groups"].append(new["param_groups"][1])
+    if len(old["param_groups"]) != (2 if continuing else 1):
+        raise ValueError("Expected an ordinary upstream parent optimizer")
+    for a, b in zip(old["param_groups"], new["param_groups"]):
+        assert a["params"] == b["params"]
+    if not continuing:
+        old["param_groups"].append(new["param_groups"][1])
     model.policy.optimizer.load_state_dict(old)
     model.num_timesteps = parent.num_timesteps
     model._n_updates = parent._n_updates
