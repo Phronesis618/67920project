@@ -139,6 +139,12 @@ def build(args):
     if args.aux_coef is not None:
         cure += ["--aux-coef", str(args.aux_coef), "--aux-targets", args.aux_targets]
         contract += f" Memory auxiliary loss x{args.aux_coef} ({args.aux_targets} targets)."
+    if args.hp_potential is not None:
+        cure += ["--hp-potential", str(args.hp_potential)]
+        contract += (
+            f" HP potential shaping x{args.hp_potential} (gamma * phi' - phi, phi = weight x party "
+            "HP fraction): HP lost costs what healing returns."
+        )
     if args.start_potions:
         cure += ["--start-potions", str(args.start_potions)]
         contract += f" Start items: {args.start_potions} Potion(s) at every non-prefix start."
@@ -230,12 +236,17 @@ def main(argv=None):
     p.add_argument("--replay-workers", type=int, default=8, help="Of 16, cure workers included")
     p.add_argument("--cure-workers", type=int, default=0)
     p.add_argument("--start-potions", type=int, default=0)
+    p.add_argument("--hp-potential", type=float, help="Outcome preset: 0 (off)")
     p.add_argument("--area-weighting", choices=("depth",))
     p.add_argument("--explore-weight", type=float, help="Default: parent's")
     p.add_argument("--navigation-scale", type=float, help="Default: parent's (1)")
     p.add_argument("--load-lstm", action="store_true", help="Start replay rows from saved LSTM states")
     p.add_argument("--aux-coef", type=float, help="Memory auxiliary loss weight")
-    p.add_argument("--aux-targets", choices=("memory", "memory_progress"), default="memory")
+    p.add_argument(
+        "--aux-targets",
+        choices=("memory", "memory_progress", "memory_progress_place"),
+        default="memory",
+    )
     p.add_argument("--cure-bank", type=Path, help="Default: --poison-bank")
     p.add_argument("--cure-prefix-tail", type=int, default=16)
     p.add_argument("--cure-max-actions", type=int, default=32)

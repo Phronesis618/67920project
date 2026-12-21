@@ -158,3 +158,113 @@ def test_a_parent_already_trained_with_the_loss_continues_with_its_head_and_opti
     for i in old["state"]:
         assert torch.equal(old["state"][i]["exp_avg"], new["state"][i]["exp_avg"])
     second.learn(16, callback=ContextCallback())
+
+
+def test_place_target_puts_every_pokemon_center_in_one_class_and_masks_unknown_maps():
+    from lstm_memory import PLACE_CLASSES, place_target
+
+    def at(map_id):
+        return place_target(SimpleNamespace(get_game_coords=lambda: (3, 4, map_id)))
+
+    center = PLACE_CLASSES.index("pokemon_center")
+    assert list(at(41)) == list(at(58)) == [center, 1.0]  # Viridian and Pewter Centers
+    names = {m: PLACE_CLASSES[int(at(m)[0])] for m in (2, 13, 47, 51, 54, 56, 57)}
+    assert names == {2: "town", 13: "route", 47: "gate", 51: "dungeon", 54: "gym",
+                     56: "mart", 57: "building"}  # fmt: skip
+    assert at(250)[1] == 0  # no header: masked
+
+
+def test_place_loss_weights_classes_equally_and_respects_the_mask():
+    from lstm_memory import PLACE_DIM, place_loss
+
+    target = torch.tensor([[1.0, 1], [1, 1], [1, 1], [2, 1], [5, 0]])
+    pred = torch.zeros(5, PLACE_DIM, requires_grad=True)
+    loss, n = place_loss(pred, target)
+    assert n == 1 and torch.isclose(loss, torch.log(torch.tensor(float(PLACE_DIM))))
+    loss.backward()
+    assert pred.grad[4].abs().sum() == 0  # masked row
+    # The single class-2 row weighs as much as the three class-1 rows together.
+    assert torch.isclose(pred.grad[3, 2], 3 * pred.grad[0, 1])
+    assert place_loss(pred, torch.zeros(2, 2))[1] == 0
+
+
+def test_area_start_labels_carry_the_place_block_unmasked(snapshot_pyboy, config, tmp_path):
+    from lstm_memory import PLACE_OF_MAP
+
+    cfg = dict(config, max_steps=50)
+    source = RedGymEnv(cfg)
+    try:
+        make_area_bank(source, tmp_path / "area", cfg)
+    finally:
+        source.close()
+    env = BattleMemoryLabels(
+        BattleReplay(RedGymEnv(cfg), tmp_path / "area", area_share=1.0), progress=True, place=True
+    )
+    try:
+        env.reset(seed=0)
+        map_id = env.unwrapped.get_game_coords()[2]
+        target = env.step(4)[4]["context_target_before_action"]
+        assert target.shape == (TARGET_WIDTH["memory_progress_place"],)
+        assert list(target[-2:]) == [PLACE_OF_MAP[map_id], 1.0]
+        assert list(target[2 * N + PROGRESS_DIM : -2]) == [0.0, 0.0]  # progress still masked
+    finally:
+        env.close()
+
+
+class PlacePixels(ProgressPixels):
+    def step(self, action):
+        obs, reward, terminated, truncated, info = super().step(action)
+        info["context_target_before_action"] = np.concatenate(
+            [info["context_target_before_action"], [self.step_count % 3, 1]]
+        ).astype(np.float32)
+        return obs, reward, terminated, truncated, info
+
+
+def test_a_memory_progress_parent_grows_a_place_head_keeping_its_rows_and_moments(tmp_path):
+    torch.set_num_threads(1)
+    base = RecurrentPPO("MultiInputLstmPolicy", DummyVecEnv([TinyPixels]), n_steps=8, batch_size=8, seed=1)
+    algorithm = with_loaded_lstm(ContextPPO)
+    first = convert_parent(
+        base, DummyVecEnv([ProgressPixels]), seed=1, backprop=True, device="cpu", n_steps=16,
+        batch_size=16, targets="memory_progress", algorithm=algorithm,
+    )  # fmt: skip
+    first.learn(32, callback=ContextCallback())
+    first.save(tmp_path / "parent.zip")
+    parent = RecurrentPPO.load(tmp_path / "parent.zip", device="cpu")
+    second = convert_parent(
+        parent, DummyVecEnv([PlacePixels]), seed=2, backprop=True, device="cpu", n_steps=16,
+        batch_size=16, targets="memory_progress_place", algorithm=algorithm,
+    )  # fmt: skip
+    rows = HEAD_WIDTH["memory_progress"]
+    assert second.policy.context_head.out_features == HEAD_WIDTH["memory_progress_place"] > rows
+    old_state, new_state = first.policy.state_dict(), second.policy.state_dict()
+    for k, v in old_state.items():
+        if k.startswith("context_head"):
+            assert torch.equal(v, new_state[k][:rows]), k
+        else:
+            assert torch.equal(v, new_state[k]), k
+    old, new = first.policy.optimizer.state_dict(), second.policy.optimizer.state_dict()
+    head = set(old["param_groups"][1]["params"])
+    assert new["state"].keys() == old["state"].keys() - head  # head moments start afresh
+    for i in new["state"]:
+        assert torch.equal(old["state"][i]["exp_avg"], new["state"][i]["exp_avg"])
+    second.learn(16, callback=ContextCallback())
+    assert np.isfinite(second.logger.name_to_value.get("train/context_loss", 0.0))
+
+
+def test_a_head_is_only_grown_into_a_set_that_extends_it(tmp_path):
+    import pytest
+
+    torch.set_num_threads(1)
+    base = RecurrentPPO("MultiInputLstmPolicy", DummyVecEnv([TinyPixels]), n_steps=8, batch_size=8, seed=1)
+    first = convert_parent(
+        base, DummyVecEnv([ProgressPixels]), seed=1, backprop=True, device="cpu", n_steps=16,
+        batch_size=16, targets="memory_progress_place", algorithm=with_loaded_lstm(ContextPPO),
+    )  # fmt: skip
+    first.save(tmp_path / "parent.zip")
+    parent = RecurrentPPO.load(tmp_path / "parent.zip", device="cpu")
+    with pytest.raises(ValueError):
+        convert_parent(
+            parent, DummyVecEnv([ProgressPixels]), seed=2, backprop=True, device="cpu",
+            n_steps=16, batch_size=16, targets="memory_progress",
+        )  # fmt: skip

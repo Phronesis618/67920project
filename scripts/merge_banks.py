@@ -27,12 +27,14 @@ def merge(sources, output):
             if row["sha256"] in seen:
                 continue
             seen.add(row["sha256"])
-            target = output / row["file"]
-            if not target.exists():
-                try:
-                    os.link(source / row["file"], target)
-                except OSError:
-                    shutil.copy2(source / row["file"], target)
+            # The snapshot and, if the row carries one, its saved LSTM memory.
+            for name in filter(None, (row["file"], row.get("lstm_file"))):
+                target = output / name
+                if not target.exists():
+                    try:
+                        os.link(source / name, target)
+                    except OSError:
+                        shutil.copy2(source / name, target)
             rows.append(dict(row, merged_from=str(source)))
     (output / "bank.json").write_text(json.dumps(rows, indent=2) + "\n")
     manifest = {

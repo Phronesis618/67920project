@@ -16,6 +16,11 @@ from sb3_contrib import RecurrentPPO
 from stable_baselines3.common.callbacks import CheckpointCallback
 from stable_baselines3.common.monitor import Monitor
 from stable_baselines3.common.vec_env import DummyVecEnv, SubprocVecEnv
+import torch as th
+
+# (parent head's target set, new target set) pairs whose new head appends targets after
+# every one of the parent's, so the parent's head rows stay valid.
+GROWS = {("memory_progress", "memory_progress_place")}
 
 
 def make_env(config, output, rank, targets="context"):
@@ -39,7 +44,8 @@ def convert_parent(
 ):
     """Retain all actor/critic weights and Adam moments; only the readout is new.
 
-    A parent that already carries the readout (trained with this loss) keeps it too."""
+    A parent that already carries the readout (trained with this loss) keeps it too; one
+    whose target set the new one extends (GROWS) keeps its rows of it."""
     kwargs = {
         key: getattr(parent, key)
         for key in (
@@ -72,18 +78,37 @@ def convert_parent(
         **kwargs,
     )
     head = {"context_head.weight", "context_head.bias"}
-    # A parent trained with this auxiliary loss already has the readout: continue it as is
-    # (a head for other targets has another shape and fails to load).
-    continuing = head <= set(parent.policy.state_dict())
-    missing, unexpected = model.policy.load_state_dict(parent.policy.state_dict(), strict=False)
-    if set(missing) != (set() if continuing else head) or unexpected:
+    # A parent trained with this auxiliary loss already has the readout: continue it as is.
+    # A head for a target set that extends the parent's (targets appended after its own)
+    # keeps the parent's rows and their Adam moments; only the appended rows start fresh.
+    # Any other head shape fails to load.
+    state = parent.policy.state_dict()
+    continuing = head <= set(state)
+    grown = continuing and state["context_head.weight"].shape != model.policy.context_head.weight.shape
+    if grown:
+        source = getattr(parent.policy, "context_targets", None)
+        if (source, targets) not in GROWS:
+            raise ValueError(f"A {source} head cannot be extended to {targets}")
+        rows = state["context_head.weight"].shape[0]
+        kept = {k: state[k] for k in head}
+        state = {k: v for k, v in state.items() if k not in head}
+    missing, unexpected = model.policy.load_state_dict(state, strict=False)
+    if set(missing) != (set() if continuing and not grown else head) or unexpected:
         raise ValueError((missing, unexpected))
+    if grown:
+        with th.no_grad():
+            model.policy.context_head.weight[:rows] = kept["context_head.weight"]
+            model.policy.context_head.bias[:rows] = kept["context_head.bias"]
     old = copy.deepcopy(parent.policy.optimizer.state_dict())
     new = model.policy.optimizer.state_dict()
     if len(old["param_groups"]) != (2 if continuing else 1):
         raise ValueError("Expected an ordinary upstream parent optimizer")
     for a, b in zip(old["param_groups"], new["param_groups"]):
         assert a["params"] == b["params"]
+    if grown:
+        # Adam moments of the head have the old shape; Adam starts them afresh.
+        for index in old["param_groups"][1]["params"]:
+            old["state"].pop(index, None)
     if not continuing:
         old["param_groups"].append(new["param_groups"][1])
     model.policy.optimizer.load_state_dict(old)

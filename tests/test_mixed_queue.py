@@ -46,6 +46,16 @@ def test_runs_are_dealt_into_lanes_with_seeds_per_parent(tmp_path):
     }
 
 
+def test_hp_potential_is_passed_only_when_set(tmp_path):
+    def train_args(campaign):
+        jobs = json.loads((campaign / "queue-lane0/queue.json").read_text())["jobs"]
+        return jobs[0]["command"]
+
+    assert "--hp-potential" not in train_args(build(tmp_path / "a", "--lanes", "1"))
+    command = train_args(build(tmp_path / "b", "--lanes", "1", "--hp-potential", "1"))
+    assert command[command.index("--hp-potential") + 1] == "1.0"
+
+
 def test_one_seed_per_parent_is_refused(tmp_path):
     import pytest
 

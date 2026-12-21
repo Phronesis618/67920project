@@ -305,3 +305,58 @@ def progress_loss(prediction, target):
     if not losses:
         return prediction.sum() * 0, 0
     return th.stack(losses).sum(), len(losses)
+
+
+# Place target (a block after the progress block, used by the "memory_progress_place" set
+# in context_aux): what kind of place the player is in, one class out of PLACE_CLASSES,
+# from the map's name in map_headers.json (pret/pokered). Every Pokemon Center shares one
+# class, so whatever the memory learns about one Center is shared by all of them. The class
+# describes where the player is NOW (a recognition target, not history), so it is a target
+# at every start, snapshot starts included.
+PLACE_CLASSES = ("town", "route", "pokemon_center", "mart", "gym", "gate", "dungeon", "building")
+PLACE_DIM = len(PLACE_CLASSES)  # head outputs: one logit per class
+_DUNGEON_WORDS = ("Forest", "MtMoon", "Cave", "Tunnel", "Seafoam", "VictoryRoad", "Tower",
+                  "SafariZone", "PowerPlant", "Mansion", "Hideout", "SilphCo", "SSAnne", "Dungeon")
+
+
+def place_class(map_id, name):
+    """Class index of a map; ``name`` is its map_headers name."""
+    for word, cls in (("Pokecenter", "pokemon_center"), ("Mart", "mart"), ("Gym", "gym"),
+                      ("Gate", "gate")):
+        if word in name:
+            return PLACE_CLASSES.index(cls)
+    if map_id <= 10:
+        return PLACE_CLASSES.index("town")
+    if any(word in name for word in _DUNGEON_WORDS):
+        return PLACE_CLASSES.index("dungeon")
+    if name.startswith("Route") and not any(w in name for w in ("House", "Gate")):
+        return PLACE_CLASSES.index("route")
+    return PLACE_CLASSES.index("building")
+
+
+def _place_table():
+    import json
+    from pathlib import Path
+
+    maps = json.loads((Path(__file__).with_name("map_headers.json")).read_text())["maps"]
+    return {int(k): place_class(int(k), v["name"]) for k, v in maps.items()}
+
+
+PLACE_OF_MAP = _place_table()
+
+
+def place_target(env):
+    """[class index, validity] for the current map; a map without a header is masked."""
+    cls = PLACE_OF_MAP.get(env.get_game_coords()[2])
+    return np.array([float(cls if cls is not None else 0), float(cls is not None)], np.float32)
+
+
+def place_loss(prediction, target):
+    """Cross-entropy of the place block, each class present in the batch weighted equally
+    (so the common forest/route frames cannot drown out a Center). Returns (loss, count)."""
+    valid = target[:, 1] > 0
+    if not valid.any():
+        return prediction.sum() * 0, 0
+    y = target[valid, 0].long()
+    each = th.nn.functional.cross_entropy(prediction[valid], y, reduction="none")
+    return th.stack([each[y == c].mean() for c in th.unique(y)]).mean(), 1

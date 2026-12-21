@@ -11,6 +11,7 @@ counts, event flags and time since the last wild battle). Memory targets carry a
 validity mask, since some are undefined in some states.
 """
 
+from functools import partial
 from types import SimpleNamespace
 from typing import ClassVar
 
@@ -33,12 +34,19 @@ TARGET_WIDTH = {
     "memory": 2 * len(lstm_memory.TARGETS),  # memory: values + masks
     # memory_progress: the memory set, then lstm_memory.progress_target's block
     "memory_progress": 2 * len(lstm_memory.TARGETS) + lstm_memory.PROGRESS_DIM + lstm_memory.PROGRESS_MASKS,
+    # memory_progress_place: memory_progress, then lstm_memory.place_target's [class, valid]
+    "memory_progress_place": 2 * len(lstm_memory.TARGETS)
+    + lstm_memory.PROGRESS_DIM
+    + lstm_memory.PROGRESS_MASKS
+    + 2,
 }
 HEAD_WIDTH = {
     "context": 6,
     "memory": lstm_memory.HEAD_DIM,
     "memory_progress": lstm_memory.HEAD_DIM + lstm_memory.PROGRESS_DIM,
+    "memory_progress_place": lstm_memory.HEAD_DIM + lstm_memory.PROGRESS_DIM + lstm_memory.PLACE_DIM,
 }
+MEMORY_SETS = ("memory", "memory_progress", "memory_progress_place")
 
 
 def context_target(env):
@@ -176,17 +184,25 @@ def memory_prediction_loss(logits, targets, mask):
     return loss
 
 
-def memory_progress_loss(logits, targets, mask):
-    """Mean over every present target of the memory set and the progress block."""
+def memory_progress_loss(logits, targets, mask, place=False):
+    """Mean over every present target of the memory set and the progress block (and, with
+    ``place``, the place block: one more target)."""
     n = len(lstm_memory.TARGETS)
     total, per_target = lstm_memory.label_loss(
         logits[mask, : lstm_memory.HEAD_DIM], targets[mask, :n], targets[mask, n : 2 * n],
         balance_batch=True,
     )  # fmt: skip
     n_memory = int((~th.isnan(per_target)).sum())
+    head, width = lstm_memory.HEAD_DIM, lstm_memory.PROGRESS_DIM
+    block = 2 * n + width + lstm_memory.PROGRESS_MASKS
     extra, n_extra = lstm_memory.progress_loss(
-        logits[mask, lstm_memory.HEAD_DIM :], targets[mask, 2 * n :]
+        logits[mask, head : head + width], targets[mask, 2 * n : block]
     )
+    if place:
+        loss, count = lstm_memory.place_loss(
+            logits[mask, head + width :], targets[mask, block : block + 2]
+        )
+        extra, n_extra = extra + loss, n_extra + count
     if n_memory + n_extra == 0:
         return logits.sum() * 0
     return (total * n_memory + extra) / (n_memory + n_extra)
@@ -234,7 +250,7 @@ class ContextPolicy(RecurrentMultiInputActorCriticPolicy):
             features, lstm_states, episode_starts, self.lstm_actor
         )
         logits = self.context_head(latent).detach()
-        if self.context_targets in ("memory", "memory_progress"):
+        if self.context_targets in MEMORY_SETS:
             self.last_memory_logits = logits[..., : lstm_memory.HEAD_DIM]
             logits = context_layout(logits)
         self.last_context_logits = logits
@@ -324,6 +340,7 @@ class ContextPPO(RecurrentPPO):
                 loss_fn = {
                     "memory": memory_prediction_loss,
                     "memory_progress": memory_progress_loss,
+                    "memory_progress_place": partial(memory_progress_loss, place=True),
                 }.get(self.context_targets, prediction_loss)
                 aux_loss = loss_fn(logits, data.context_targets, mask)
                 loss = (

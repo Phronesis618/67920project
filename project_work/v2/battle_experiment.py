@@ -114,7 +114,12 @@ def make_env(config, output, rank, route_workers, args, weights, config_sha):
         from battle_aux import BattleMemoryLabels
 
         # Outside EpisodeLog, as in context_experiment: the label array is not JSON.
-        env = BattleMemoryLabels(env, progress=getattr(args, "aux_targets", "memory") == "memory_progress")
+        targets = getattr(args, "aux_targets", "memory")
+        env = BattleMemoryLabels(
+            env,
+            progress=targets in ("memory_progress", "memory_progress_place"),
+            place=targets == "memory_progress_place",
+        )
     return Monitor(env, info_keywords=("is_success", "end_reason", "deaths", "training_reset"))
 
 
@@ -176,10 +181,11 @@ def parser():
     )
     p.add_argument(
         "--aux-targets",
-        choices=("memory", "memory_progress"),
+        choices=("memory", "memory_progress", "memory_progress_place"),
         default="memory",
         help="With --aux-coef: memory_progress adds the forest trainer flags and the explore "
-        "map around the player (lstm_memory.progress_target) as prediction targets",
+        "map around the player (lstm_memory.progress_target) as prediction targets; "
+        "memory_progress_place also the kind of place the player is in (lstm_memory.place_target)",
     )
     p.add_argument(
         "--load-lstm",
@@ -420,7 +426,12 @@ def main(argv=None):
                 "targets_list": list(lstm_memory.TARGET_NAMES)
                 + (
                     list(lstm_memory.PROGRESS_NAMES) + [f"explore_map_{lstm_memory.GRID}x{lstm_memory.GRID}"]
-                    if args.aux_targets == "memory_progress"
+                    if args.aux_targets in ("memory_progress", "memory_progress_place")
+                    else []
+                )
+                + (
+                    [f"place_{'/'.join(lstm_memory.PLACE_CLASSES)}"]
+                    if args.aux_targets == "memory_progress_place"
                     else []
                 ),
                 "replay_masked_targets": "battle_aux.HISTORY (and the progress block); owned_gt1 "

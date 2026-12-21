@@ -13,7 +13,9 @@ A replay start that hands over the LSTM state saved with its snapshot (``lstm_st
 the reset info; lstm_inject.MemoryRecurrentPPO loads it) starts with the memory of the
 whole episode before the snapshot, so nothing is masked there. ``progress=True`` appends
 lstm_memory.progress_target (forest trainer flags, explore map around the player); both
-are history, masked at replay starts without a loaded state.
+are history, masked at replay starts without a loaded state. ``place=True`` (with
+``progress``) appends lstm_memory.place_target, the kind of place the player is in now
+(town, route, Pokemon Center, ...); it describes the present, so it is never masked.
 """
 
 import gymnasium as gym
@@ -44,9 +46,12 @@ def owned(env):
 class BattleMemoryLabels(gym.Wrapper):
     """context_aux.MemoryLabels with snapshot-start masking (see module docstring)."""
 
-    def __init__(self, env, progress=False):
+    def __init__(self, env, progress=False, place=False):
         super().__init__(env)
+        if place and not progress:
+            raise ValueError("The place block follows the progress block")
         self.progress = progress
+        self.place = place
 
     def reset(self, **kwargs):
         obs, info = self.env.reset(**kwargs)
@@ -71,6 +76,8 @@ class BattleMemoryLabels(gym.Wrapper):
         if self.progress:
             known = not self.replay
             target = np.concatenate([target, lstm_memory.progress_target(base, known, known)])
+        if self.place:
+            target = np.concatenate([target, lstm_memory.place_target(base)])
         return target
 
     def step(self, action):
